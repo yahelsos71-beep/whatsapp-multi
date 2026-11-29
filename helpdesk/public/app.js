@@ -123,18 +123,31 @@ async function startMain() {
       <span class="logo">💬 מוקד וואטסאפ</span>
       <span id="insts"></span>
       <span class="spacer"></span>
-      <a id="multiBtn" href="whatsappmulti://open" style="display:none"><button tabindex="-1" title="פתיחת התוכנה WhatsApp Multi (הוואטסאפים הרגילים, כולל הפרטי)">📱<span class="lbl"> WhatsApp Multi</span></button></a>
       ${S.me.waAccess ? '<button id="waBtn" title="כל הצ׳אטים של מספרי המשרד – כמו בוואטסאפ (לא רק קריאות)">💬<span class="lbl"> וואטסאפ</span></button>' : ''}
-      <button id="taskBtn" title="הודעה בקבוצה המשותפת – פותחת קריאה אצל הצד השני">📋<span class="lbl"> ${S.me.role === 'admin' ? 'קריאה לעובד' : 'פנייה למנהל'}</span></button>
-      <button id="teamBtn" title="משימות צוות – קריאות פנימיות לטל, חני, חיים ונועה (Alt+N = משימה חדשה)">🎫<span class="lbl"> משימות</span><span class="badge on" id="teamBadge" style="display:none"></span></button>
-      <button id="teamNewBtn" title="משימה חדשה (Alt+N)">➕</button>
-      <button id="staffBtn" title="צ׳אט פנימי עם הצוות">💭<span class="lbl"> צוות</span><span class="badge on" id="staffBadge" style="display:none"></span></button>
-      <button id="carrierBtn" title="זיהוי מפעיל סלולרי נוכחי (גם מספרים מנויידים)">📶<span class="lbl"> מפעיל</span></button>
-      <button id="vendorBtn" title="קריאת שירות לספק (בזק, הוט...) – המוקד מתכתב עם הבוט שלהם עד שמגיע נציג אנושי">🏢<span class="lbl"> ספקים</span></button>
-      <button id="newChat" title="שליחת הודעה ללקוח חדש">✉️<span class="lbl"> שיחה חדשה</span></button>
-      <button id="mySettings" title="ההגדרות שלי">⚙️</button>
-      ${S.me.role === 'admin' ? '<button id="bcastBtn" title="הפצת וואטסאפ ללקוחות לפי מוצר או לרשימת מספרים">📣<span class="lbl"> הפצה</span></button>' : ''}
-      ${S.me.role === 'admin' ? '<button id="dashBtn" title="דשבורד">📊<span class="lbl"> דשבורד</span></button><button id="adminBtn" title="ניהול">🛠️<span class="lbl"> ניהול</span></button>' : ''}
+      <button class="dmBtn" data-menu="mCust" title="פעולות מול לקוחות">👤<span class="lbl"> לקוחות</span> ▾</button>
+      <div class="dropmenu" id="mCust" hidden>
+        <button id="newChat" title="שליחת הודעה ללקוח חדש">✉️ שיחה חדשה ללקוח</button>
+        ${S.me.role === 'admin' ? '<button id="bcastBtn" title="הפצת וואטסאפ ללקוחות לפי מוצר או לרשימת מספרים">📣 הפצה ללקוחות</button>' : ''}
+        <button id="carrierBtn" title="זיהוי מפעיל סלולרי נוכחי (גם מספרים מנויידים)">📶 זיהוי מפעיל סלולרי</button>
+      </div>
+      <button class="dmBtn" data-menu="mTeam" title="עובדים ומשימות">👥<span class="lbl"> צוות</span> ▾<span class="badge on" id="teamGroupBadge" style="display:none"></span></button>
+      <div class="dropmenu" id="mTeam" hidden>
+        <button id="staffBtn" title="צ׳אט פנימי עם הצוות">💭 צ׳אט צוות <span class="badge on" id="staffBadge" style="display:none"></span></button>
+        <button id="teamBtn" title="משימות צוות – קריאות פנימיות לטל, חני, חיים ונועה (Alt+N = משימה חדשה)">🎫 משימות <span class="badge on" id="teamBadge" style="display:none"></span></button>
+        <button id="teamNewBtn" title="משימה חדשה (Alt+N)">➕ משימה חדשה</button>
+        <button id="taskBtn" title="הודעה בקבוצה המשותפת – פותחת קריאה אצל הצד השני">📋 ${S.me.role === 'admin' ? 'קריאה לעובד' : 'פנייה למנהל'}</button>
+      </div>
+      <button class="dmBtn" data-menu="mTools" title="ספקים ותוכנות">🧰<span class="lbl"> ספקים ותוכנות</span> ▾</button>
+      <div class="dropmenu" id="mTools" hidden>
+        <button id="vendorBtn" title="קריאת שירות לספק (בזק, הוט...) – המוקד מתכתב עם הבוט שלהם עד שמגיע נציג אנושי">🏢 קריאת שירות לספק</button>
+        <a id="multiBtn" href="whatsappmulti://open" style="display:none"><button tabindex="-1" title="פתיחת התוכנה WhatsApp Multi (הוואטסאפים הרגילים, כולל הפרטי)">📱 WhatsApp Multi</button></a>
+      </div>
+      <button class="dmBtn" data-menu="mAdmin" title="ניהול והגדרות">⚙️<span class="lbl"> ניהול</span> ▾</button>
+      <div class="dropmenu" id="mAdmin" hidden>
+        ${S.me.role === 'admin' ? `<button id="dashBtn" title="דשבורד">📊 דשבורד</button>
+        <button id="adminBtn" title="ניהול">🛠️ ניהול המוקד</button>` : ''}
+        <button id="mySettings" title="ההגדרות שלי">👤 ההגדרות שלי</button>
+      </div>
       <span class="me">${esc(S.me.name)} · v${S.version}</span>
       <button class="ghost" id="logout">יציאה</button>
     </div>
@@ -150,6 +163,39 @@ async function startMain() {
     </div>
     <div class="chat" id="chat"></div>
   </div>`;
+  // ▾ תפריטים בשורה העליונה (גרסה 104): לקוחות / צוות / ספקים ותוכנות / ניהול.
+  // position:fixed כי .top גולל לרוחב וחותך תפריט רגיל. הכפתורים שבתוכם שומרים על ה-id הישן – כל ה-onclick הקיימים עובדים.
+  {
+    const closeAll = () => { document.querySelectorAll('.dropmenu').forEach((m) => (m.hidden = true)); document.querySelectorAll('.dmBtn.on').forEach((b) => b.classList.remove('on')); };
+    document.querySelectorAll('.dmBtn').forEach((mb) => {
+      const mm = document.getElementById(mb.dataset.menu);
+      mb.onclick = (e) => {
+        e.stopPropagation();
+        const wasOpen = !mm.hidden;
+        closeAll();
+        if (wasOpen) return;
+        const r = mb.getBoundingClientRect();
+        mm.style.top = r.bottom + 6 + 'px';
+        mm.hidden = false; mb.classList.add('on');
+        mm.style.left = Math.max(8, Math.min(r.right - mm.offsetWidth, innerWidth - mm.offsetWidth - 8)) + 'px';
+      };
+      mm.addEventListener('click', (e) => { if (e.target.closest('button')) closeAll(); });
+    });
+    if (!window._dmInit) {
+      window._dmInit = true;
+      document.addEventListener('click', (e) => { if (!e.target.closest('.dropmenu')) closeAll(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
+      $('.top')?.addEventListener('scroll', closeAll);
+    }
+    // מספר על "👥 צוות" = הודעות צוות + משימות שלא נקראו (מועתק מהמונים שבתוך התפריט)
+    const gb = $('#teamGroupBadge');
+    const sum = () => {
+      const n = ['#staffBadge', '#teamBadge'].reduce((a, s) => { const b = $(s); return a + (b && b.style.display !== 'none' ? parseInt(b.textContent, 10) || 0 : 0); }, 0);
+      gb.textContent = n; gb.style.display = n ? '' : 'none';
+    };
+    const mo = new MutationObserver(sum);
+    ['#staffBadge', '#teamBadge'].forEach((s) => $(s) && mo.observe($(s), { attributes: true, childList: true, characterData: true, subtree: true }));
+  }
   if ($('#bcastBtn')) $('#bcastBtn').onclick = () => broadcastDialog();
   if (S.me.role === 'admin') { S.tab = localStorage.getItem('hd-tab') || 'all'; $('#adminBtn').onclick = () => adminDialog(); $('#dashBtn').onclick = () => dashboardDialog(); }
   $('#logout').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); location.reload(); };
