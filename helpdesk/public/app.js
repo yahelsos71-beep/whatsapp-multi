@@ -233,6 +233,8 @@ function onEvent(ev) {
     S.bjob = ev.job; if ($('#bProg')) drawBcastJob();
   } else if (ev.type === 'bcast-progress') {
     if ($('#bLoad')) $('#bLoad').textContent = ev.text;
+  } else if (ev.type === 'coach-tip') {
+    showCoachTip(ev.tip);
   } else if (ev.type === 'call') {
     showCall(ev.call);
   } else if (ev.type === 'call-info') {
@@ -2006,6 +2008,23 @@ function showCall(c, quiet) {
   Sounds.newMessage();
   notify('📞 ' + title, (c.company ? c.company + ' · ' : '') + localPhone(c.phone));
 }
+// 🎯 טיפ להתנגדות בזמן שיחה (גרסה 103) – מגיע מהשירות objection-coach, רק למשתמש שמוגדר לשלוחה.
+// הטיפ החדש למעלה, עד 3 על המסך, כל אחד נעלם לבד אחרי 2 דקות.
+function showCoachTip(t) {
+  let wrap = $('#calls');
+  if (!wrap) { wrap = document.createElement('div'); wrap.id = 'calls'; document.body.appendChild(wrap); }
+  wrap.querySelectorAll('.coachpop').forEach((x, i) => { if (i >= 2) x.remove(); });
+  const el = document.createElement('div');
+  el.className = 'callpop coachpop';
+  el.innerHTML = `<div class="cp-head"><span class="cp-ring">🎯</span><div class="cp-who"><small>התנגדות בשיחה${t.other ? ' · ' + esc(localPhone(t.other)) : ''}</small>
+      <b>${esc(t.name)}</b></div><button class="ghost cp-x" title="סגור">✕</button></div>
+    <div class="coach-tip">${esc(t.tip)}</div>
+    ${t.said ? `<div class="cp-line muted">הלקוח: "${esc(t.said.slice(0, 120))}"</div>` : ''}`;
+  wrap.prepend(el);
+  el.querySelector('.cp-x').onclick = () => el.remove();
+  setTimeout(() => el.remove(), 120000);
+}
+
 function endCall(ev) {
   const el = calls.get(ev.phone); if (!el) return;
   el.classList.add('ended');

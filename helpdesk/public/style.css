@@ -317,6 +317,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 #calls { position: fixed; bottom: 16px; left: 16px; z-index: 50; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100vw - 32px)); }
 .callpop { background: var(--panel); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 12px 14px; border-top: 5px solid var(--green2); animation: cpIn .25s ease; }
 .callpop.ended { border-top-color: var(--muted); opacity: .85; }
+/* 🎯 טיפ להתנגדות (גרסה 103) */
+.coachpop { border-top-color: #f59e0b; }
+.coachpop .cp-ring { animation: none; }
+.coach-tip { font-size: 17px; line-height: 1.55; font-weight: 500; margin: 8px 0 4px; }
 .cp-head { display: flex; gap: 10px; align-items: flex-start; }
 .cp-ring { font-size: 26px; animation: cpRing 1s infinite; }
 .callpop.ended .cp-ring { animation: none; }

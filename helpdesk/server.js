@@ -2360,6 +2360,30 @@ route('POST', /^\/api\/carrier\/batch$/, async (req, res) => {
   catch (e) { send(res, 502, { error: e.message }); }
 });
 
+// 🎯 טיפים להתנגדויות בזמן שיחה (גרסה 103) – מהשירות objection-coach באותו שרת (localhost:8085).
+// הטוקן נקרא מ-/etc/objection-coach.env בזמן ריצה. אין שירות → לא קורה כלום.
+// טיפ נשלח למשתמש שהשם שלו מוגדר בשירות (config.json → targets). לא לפי שלוחה – אותו מספר שלוחה קיים אצל כמה לקוחות במרכזייה.
+function coachToken() {
+  try { const m = /^API_TOKEN=(.*)$/m.exec(fs.readFileSync(process.env.HD_COACH_ENV || '/etc/objection-coach.env', 'utf8')); return m ? m[1].trim() : ''; } catch { return null; }
+}
+let coachLast = -1, coachBusy = false;
+setInterval(async () => {
+  if (coachBusy) return;
+  const tok = coachToken(); if (!tok) return;
+  coachBusy = true;
+  try {
+    const base = process.env.HD_COACH_URL || 'http://127.0.0.1:8085';
+    const r = await fetch(`${base}/api/tips?since=${Math.max(coachLast, 0)}`, { headers: { 'X-Token': tok }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (coachLast < 0 || j.last < coachLast) { coachLast = j.last; return; } // התחלה / השירות הופעל מחדש – לא להציג טיפים ישנים
+    for (const tip of j.tips || []) {
+      coachLast = Math.max(coachLast, tip.id);
+      for (const u of db.users) if (u.active !== false && u.name === tip.user) sendTo(u.id, { type: 'coach-tip', tip });
+    }
+  } catch {} finally { coachBusy = false; }
+}, 1500);
+
 // 🏢 קריאת שירות לספק (גרסה 98) – המוקד מתכתב לבד עם בוט הספק עד נציג אנושי. הגדרות: data/vendorbots.json
 const vendorBot = require('./lib/vendorbot')({ dataDir: store.DATA_DIR, log, note, sendText, ga, instById, instPhone, emitTicket, sendTo, userById });
 route('GET', /^\/api\/vendor-bots$/, (req, res) => send(res, 200, vendorBot.list()));
