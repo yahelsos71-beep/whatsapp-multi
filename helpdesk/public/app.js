@@ -129,6 +129,7 @@ async function startMain() {
       <button id="teamBtn" title="משימות צוות – קריאות פנימיות לטל, חני, חיים ונועה (Alt+N = משימה חדשה)">🎫<span class="lbl"> משימות</span><span class="badge on" id="teamBadge" style="display:none"></span></button>
       <button id="teamNewBtn" title="משימה חדשה (Alt+N)">➕</button>
       <button id="staffBtn" title="צ׳אט פנימי עם הצוות">💭<span class="lbl"> צוות</span><span class="badge on" id="staffBadge" style="display:none"></span></button>
+      <button id="carrierBtn" title="זיהוי מפעיל סלולרי נוכחי (גם מספרים מנויידים)">📶<span class="lbl"> מפעיל</span></button>
       <button id="vendorBtn" title="קריאת שירות לספק (בזק, הוט...) – המוקד מתכתב עם הבוט שלהם עד שמגיע נציג אנושי">🏢<span class="lbl"> ספקים</span></button>
       <button id="newChat" title="שליחת הודעה ללקוח חדש">✉️<span class="lbl"> שיחה חדשה</span></button>
       <button id="mySettings" title="ההגדרות שלי">⚙️</button>
@@ -155,6 +156,7 @@ async function startMain() {
   $('#mySettings').onclick = mySettingsDialog;
   $('#newChat').onclick = newChatDialog;
   $('#vendorBtn').onclick = vendorDialog;
+  $('#carrierBtn').onclick = () => carrierDialog('');
   try { if (localStorage.getItem('hd-multi') !== '0') $('#multiBtn').style.display = ''; } catch {}
   $('#taskBtn').onclick = taskDialog;
   $('#teamBtn').onclick = svcOpen;
@@ -473,6 +475,7 @@ function renderChatHead() {
       : `${t.snoozeUntil ? `<span class="chip who">⏸ מושהית עד ${fmtWhen(t.snoozeUntil)}</span><button id="unsnoozeBtn">▶ החזר עכשיו</button>` : '<button id="snoozeBtn" title="עדיין לא סגרנו – מתכתבים עם הלקוח. הקריאה תעבור ל״מושהות״ ותחזור עם תזכורת">⏸ השהה</button>'}<button id="transferBtn">↪️ העבר שיחה</button><button class="primary" id="closeBtn">✅ סגור קריאה</button>`}
     ${S.targets.length && !ro ? `<button id="svcBtn" title="שליחת קריאת שירות בוואטסאפ">🛠 ${S.targets.length === 1 ? 'קריאה ל' + esc(S.targets[0].name) : 'קריאת שירות'}</button>` : ''}
     ${S.mondayVcat && t.isGroup && !ro ? `<button id="vcatBtn" title="משנה במאנדיי את סטטוס הקריאה של הקבוצה ל״העבר ל-VCAT״">🔁 העבר לויקאט</button>` : ''}
+    ${!t.isGroup ? `<button class="ghost" id="carrierTBtn" title="זיהוי המפעיל הסלולרי של הלקוח">📶 מפעיל</button>` : ''}
     ${!t.isGroup ? `<button class="ghost" id="dialBtn" title="חיוג ללקוח דרך המרכזייה – הטלפון שלך יצלצל קודם">📞 חייג</button>` : ''}
     ${!t.isGroup && !ro ? `<button class="ghost" id="contactBtn" title="שמירת שם וחברה ללקוח הזה">👤 ${t.contact ? 'איש קשר' : 'שמור איש קשר'}</button>` : ''}
     <button class="ghost" id="waHistBtn" title="ההודעות הקודמות עם ${t.isGroup ? 'הקבוצה' : 'הלקוח'} מוואטסאפ – גם מלפני המוקד">📜 היסטוריה</button>
@@ -485,6 +488,7 @@ function renderChatHead() {
   if ($('#closeBtn')) $('#closeBtn').onclick = closeTicket;
   $('#waHistBtn').onclick = () => waHistoryDialog(t);
   if ($('#dialBtn')) $('#dialBtn').onclick = () => dialPhone(localPhone(t.phone), t.customerName);
+  if ($('#carrierTBtn')) $('#carrierTBtn').onclick = () => carrierDialog(localPhone(t.phone), true);
   if ($('#svcBtn')) $('#svcBtn').onclick = () => serviceCallDialog(t);
   if ($('#vcatBtn')) $('#vcatBtn').onclick = () => mondayVcat(t);
   if ($('#contactBtn')) $('#contactBtn').onclick = () => {
@@ -777,6 +781,56 @@ function vendorHumanPop(ev) {
   el.querySelector('.op-skip').onclick = () => el.remove();
   if (ev.ticketId) el.querySelector('.op-go').onclick = () => { el.remove(); if (S.mode === 'wa') leaveWa(true); openTicket(ev.ticketId); };
   document.body.appendChild(el);
+}
+
+// ---------- 📶 זיהוי מפעיל (גרסה 102) ----------
+// כמו התוכנה carrier-lookup: מספר בודד או רשימה (מספר בכל שורה) + העתקת CSV. auto = בודק מיד (מתוך קריאה)
+function carrierRow(r) {
+  const ok = r && r.ok;
+  return `<tr><td dir="ltr">${esc(r.input || '')}</td><td><b style="color:${ok ? '#16a34a' : '#dc2626'}">${esc(ok ? r.carrier : '✗')}</b></td>
+    <td>${r.ported ? 'כן' : r.ported === false ? 'לא' : ''}</td><td>${esc(ok ? (r.line_type || '') : (r.message || ''))}</td></tr>`;
+}
+function carrierDialog(number, auto) {
+  openModal(`<h3>📶 זיהוי מפעיל נוכחי</h3>
+    <div class="hint">מזהה את החברה שהמספר נמצא בה עכשיו – גם אחרי ניוד. כל בדיקה עולה מעט כסף (תוצאה נשמרת 6 שעות).</div>
+    <div class="row"><input id="cl_n" dir="ltr" inputmode="tel" placeholder="052-1234567" value="${esc(number || '')}" style="flex:1"><button class="primary" id="cl_go">בדוק</button></div>
+    <div id="cl_one" style="font-size:18px;margin:8px 0"></div>
+    <details ${number ? '' : 'open'}><summary>📋 בדיקת רשימה</summary>
+      <textarea id="cl_list" rows="6" dir="ltr" placeholder="מספר בכל שורה"></textarea>
+      <div class="row"><button id="cl_lgo">בדוק רשימה</button><button id="cl_csv" style="display:none">העתק CSV</button><span id="cl_prog" class="hint"></span></div>
+      <div id="cl_tbl" style="max-height:300px;overflow:auto"></div></details>
+    <div class="row"><button id="cancel">סגור</button></div>`, true);
+  $('#cancel').onclick = closeModal;
+  const one = async () => {
+    const n = $('#cl_n').value.trim(); if (!n) return;
+    $('#cl_one').textContent = '⏳ בודק...';
+    try {
+      const r = await api('GET', '/api/carrier?number=' + encodeURIComponent(n));
+      $('#cl_one').innerHTML = r.ok ? `✅ <b>${esc(r.carrier)}</b>${r.ported ? ' · מנוייד' : ''}${r.network_code ? ` <span class="hint">(${esc(r.network_code)})</span>` : ''}`
+        : `❌ ${esc(r.message || 'לא זוהה')}`;
+    } catch (e) { $('#cl_one').textContent = '❌ ' + e.message; }
+  };
+  $('#cl_go').onclick = one;
+  $('#cl_n').onkeydown = (e) => { if (e.key === 'Enter') one(); };
+  let last = [];
+  $('#cl_lgo').onclick = async () => {
+    const numbers = $('#cl_list').value.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+    if (!numbers.length) return;
+    if (numbers.length > 500) return toast('עד 500 מספרים בכל פעם', true);
+    $('#cl_prog').textContent = `⏳ בודק ${numbers.length} מספרים...`; $('#cl_lgo').disabled = true;
+    try {
+      last = await api('POST', '/api/carrier/batch', { numbers });
+      $('#cl_tbl').innerHTML = `<table class="tbl" style="width:100%"><tr><th>מספר</th><th>מפעיל</th><th>מנוייד</th><th>הערה</th></tr>${last.map(carrierRow).join('')}</table>`;
+      $('#cl_prog').textContent = `✓ ${last.filter((r) => r.ok).length} מתוך ${last.length} זוהו`;
+      $('#cl_csv').style.display = '';
+    } catch (e) { $('#cl_prog').textContent = '❌ ' + e.message; }
+    $('#cl_lgo').disabled = false;
+  };
+  $('#cl_csv').onclick = async () => {
+    const csv = 'מספר,מפעיל,מנוייד\n' + last.map((r) => [r.input, r.ok ? r.carrier : '', r.ported ? 'כן' : ''].join(',')).join('\n');
+    toast(await copyText(csv) ? 'הועתק ✓' : 'ההעתקה נכשלה', false);
+  };
+  if (auto && number) one(); else $('#cl_n').focus();
 }
 
 // ---------- 🏢 קריאת שירות לספק (גרסה 98) ----------

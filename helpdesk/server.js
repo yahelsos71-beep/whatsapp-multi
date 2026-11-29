@@ -2334,6 +2334,32 @@ function mondayCloseOnTopal(group, text, t, force = false) {
     emitTicket(t);
   }).catch((e) => { log('monday close', e.message); if (t) { note(t, '⚠️ מאנדיי: סגירה אחרי "טופל" נכשלה – ' + e.message); emitTicket(t); } });
 }
+// 📶 זיהוי מפעיל (גרסה 102) – דרך השירות carrier-lookup שרץ באותו שרת (localhost:8081, Twilio Lookup).
+// הטוקן נקרא מ-/etc/carrier-lookup.env בזמן ריצה (לא בקוד). כל בדיקה עולה כסף ב-Twilio – יש cache של 6 שעות בשירות.
+function carrierToken() {
+  try { const m = /^API_TOKEN=(.*)$/m.exec(fs.readFileSync(process.env.HD_CARRIER_ENV || '/etc/carrier-lookup.env', 'utf8')); return m ? m[1].trim() : ''; } catch { return null; }
+}
+async function carrierCall(pathAndQuery, body) {
+  const tok = carrierToken();
+  if (tok === null) throw new Error('תוכנת זיהוי המפעיל לא מותקנת בשרת הזה');
+  const base = process.env.HD_CARRIER_URL || 'http://127.0.0.1:8081';
+  const r = await fetch(base + pathAndQuery, { method: body ? 'POST' : 'GET', headers: { 'X-API-Token': tok, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(body ? 120000 : 20000) });
+  if (!r.ok) throw new Error('שירות זיהוי המפעיל החזיר ' + r.status);
+  return r.json();
+}
+route('GET', /^\/api\/carrier$/, async (req, res, { query }) => {
+  try { send(res, 200, await carrierCall('/api/lookup?number=' + encodeURIComponent(String(query.get('number') || '')))); }
+  catch (e) { send(res, 502, { error: e.message }); }
+});
+route('POST', /^\/api\/carrier\/batch$/, async (req, res) => {
+  const b = await readJson(req);
+  const list = (Array.isArray(b.numbers) ? b.numbers : []).map(String).filter((x) => x.trim()).slice(0, 500);
+  if (!list.length) return send(res, 400, { error: 'אין מספרים' });
+  try { send(res, 200, await carrierCall('/api/batch', list)); }
+  catch (e) { send(res, 502, { error: e.message }); }
+});
+
 // 🏢 קריאת שירות לספק (גרסה 98) – המוקד מתכתב לבד עם בוט הספק עד נציג אנושי. הגדרות: data/vendorbots.json
 const vendorBot = require('./lib/vendorbot')({ dataDir: store.DATA_DIR, log, note, sendText, ga, instById, instPhone, emitTicket, sendTo, userById });
 route('GET', /^\/api\/vendor-bots$/, (req, res) => send(res, 200, vendorBot.list()));
