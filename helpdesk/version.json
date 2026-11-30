@@ -1,7 +1,7 @@
 {
-  "version": 104,
+  "version": 105,
   "files": {
-    "server.js": "41f40401aa85cab8b03f0542881540a1fccd3d759e14655504ab7c86e89387f3",
+    "server.js": "6f6f7ed6eadc95a02e4fd2c236940758ea3366bc570575ce46bbf16069f391ed",
     "reset-password.js": "f91157c027c9a9d6025e83f09be93cd6e6463c5b824b47a96053a45c9bab8d07",
     "reset-password.bat": "662bfbec8b94b264fd7b585a365f389415b8ec66bea540e876418e7a3f805187",
     "README-HE.txt": "df99092cc82f3de6e6d685ca604d95e154879a4a75ba6a0854e4134dd27e5cf3",
@@ -16,11 +16,11 @@
     "lib/store.js": "230b5a6411950c62fe982851cf21d2ed7326e1a5b533db47d7a6e10d8543380b",
     "lib/svccalls.js": "106626521b849d3f551b14a316fc39496a73fff36a98802b1f6851ddfc1fb2c7",
     "lib/vendorbot.js": "bae0bbb18150fe47210fcbf4ba3c1e3b2445ff61833abfecc8b6366034cfb63b",
-    "public/app.js": "6f1c101f1a3f38f7dc0d949f89ac5e5010d84013cbf2fd48eea6f19f87505a5b",
-    "public/changelog.json": "99ad8ffaa7d139a43634789920c676c95d51cea2096c3f2ff5c569edbeed21d9",
+    "public/app.js": "703eb237373dc990014a8be1d4f89e50417f53103966718de2046c4909cc2889",
+    "public/changelog.json": "843fbed806ec1601b03e1e34b1ca66a75e1700a6c97c8bf3992a55af79afc12d",
     "public/index.html": "aa2b1c4a3fa4ecfcea74c0506ca9133d5d6363a0c75e553b19db955cf5ded8e0",
     "public/sounds.js": "682d2fbb4946501c4c87f28a8386b7aadd81744069ea58f3a4c02c59397affea",
-    "public/style.css": "d8854b7e1a3fe46ed8a9a8abe89bcd944d05bd720a47e353f569a3eb71fab26b"
+    "public/style.css": "7818ea2b74b0fb40d769a88a048f94be248a1ce4360093cba26bd76038492133"
   },
-  "notes": "☰ סידור השורה העליונה בתפריטים: 👤 לקוחות | 👥 צוות (עם מונה) | 🧰 ספקים ותוכנות | ⚙️ ניהול"
+  "notes": "🔁 סימון \"חוזרת\" לקריאה שב-3 הימים האחרונים כבר נפתחה קריאה מאותו לקוח / אותו משתמש בקבוצה / על תקלה דומה – ברשימה ובכותרת (לחיצה פותחת את הקריאה הקודמת)"
 }

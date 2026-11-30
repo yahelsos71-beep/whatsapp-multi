@@ -565,3 +565,5 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 :root[data-skin="tech"] .top .dropmenu { background: var(--panel); border: 1px solid rgba(0,229,255,.25); }
 :root[data-skin="tech"] .top .dropmenu button { background: transparent !important; border-color: transparent !important; box-shadow: none !important; color: var(--text) !important; }
 :root[data-skin="tech"] .top .dropmenu button:hover { background: rgba(0,229,255,.1) !important; }
+/* 🔁 תקלה חוזרת (גרסה 103) */
+.chip.repeat { background: #fff3e0; color: #b45309; border: 1px solid #f59e0b; font-weight: 600; }

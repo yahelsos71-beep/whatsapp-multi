@@ -443,7 +443,7 @@ function renderList() {
         <div class="row1"><span class="name">${esc(t.customerName)}${!t.isGroup && t.customerName !== localPhone(t.phone) ? ` <span class="ph" dir="ltr">${localPhone(t.phone)}</span>` : ''}</span><span class="time">${fmtTime(t.updatedAt)}</span></div>
         <div class="row2"><span class="last">${t.lastDir === 'out' ? '↩ ' : ''}${esc(t.lastText)}</span>${t.awaiting ? '<span class="dot"></span>' : ''}</div>
         <div class="row3">
-          <span class="chip">#${t.id}</span>${t.isGroup ? '<span class="chip grp">👥 קבוצה</span>' : ''}${t.company ? `<span class="chip dep">🏢 ${esc(t.company)}</span>` : ''}
+          <span class="chip">#${t.id}</span>${repeatChip(t)}${t.isGroup ? '<span class="chip grp">👥 קבוצה</span>' : ''}${t.company ? `<span class="chip dep">🏢 ${esc(t.company)}</span>` : ''}
           ${t.instanceName ? `<span class="chip inst">📱 ${esc(t.instanceName)}</span>` : ''}
           ${t.status === 'routing' ? `<span class="chip">🤖 ${t.aiTurns ? 'העוזר מברר עם הלקוח...' : 'מנתב...'}</span>` : t.departmentName ? `<span class="chip dep">${esc(t.departmentName)}</span>` : ''}
           ${S.me.role === 'admin' && t.assigneeName ? `<span class="chip who">👤 ${esc(t.assigneeName)}</span>` : ''}
@@ -511,12 +511,19 @@ function renderMessages() {
   msgs.scrollTop = msgs.scrollHeight;
 }
 
+// 🔁 תקלה חוזרת (גרסה 103) – סימון קטן; בכותרת הקריאה לחיצה פותחת את הקריאה הקודמת
+function repeatChip(t, head) {
+  const r = t.repeat; if (!r || !r.length) return '';
+  const tip = 'ב-3 הימים האחרונים: ' + r.map((x) => `#${x.id} (${x.why})`).join(' · ');
+  return ` <span class="chip repeat" ${head ? `data-rep="${esc(r[0].id)}" style="cursor:pointer"` : ''} title="${esc(tip)}">🔁 חוזרת${head ? ' · #' + esc(r[0].id) : ''}</span>`;
+}
+document.addEventListener('click', (e) => { const c = e.target.closest('#chead .chip.repeat[data-rep]'); if (c) openTicket(c.dataset.rep); });
 function renderChatHead() {
   const h = $('#chead'); if (!h || !S.view) return;
   const t = S.view.ticket;
   const ro = S.view.readOnly;
   h.innerHTML = `<div class="av" style="background:${avColor(t.phone)}">${esc(initials(t.customerName))}</div>
-    <div class="who"><b>${esc(t.customerName)}${!t.isGroup ? ` <span class="ph big" dir="ltr">${localPhone(t.phone)}</span>` : ''}${t.company ? ` <span class="chip dep">🏢 ${esc(t.company)}</span>` : ''}</b>
+    <div class="who"><b>${esc(t.customerName)}${!t.isGroup ? ` <span class="ph big" dir="ltr">${localPhone(t.phone)}</span>` : ''}${t.company ? ` <span class="chip dep">🏢 ${esc(t.company)}</span>` : ''}${repeatChip(t, true)}</b>
       ${t.isGroup ? '<small>👥 קבוצה</small>' : ''} <small>#${t.id} · 📱 ${esc(t.instanceName)}${t.departmentName ? ' · ' + esc(t.departmentName) : ''}${t.assigneeName ? ' · 👤 ' + esc(t.assigneeName) : ''}${t.status === 'closed' ? ' · ✅ סגורה' : ''}</small></div>
     ${ro ? '<span class="chip">צפייה בלבד</span>' : t.status === 'closed'
       ? '<button id="reopenBtn">🔄 פתח מחדש</button>'

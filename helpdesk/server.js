@@ -2334,6 +2334,51 @@ function mondayCloseOnTopal(group, text, t, force = false) {
     emitTicket(t);
   }).catch((e) => { log('monday close', e.message); if (t) { note(t, '⚠️ מאנדיי: סגירה אחרי "טופל" נכשלה – ' + e.message); emitTicket(t); } });
 }
+// 🔁 תקלה חוזרת (גרסה 103): קריאה שב-3 הימים שלפני הפתיחה שלה כבר נפתחה קריאה
+// מאותו לקוח (צ'אט פרטי) / מאותו משתמש בקבוצה (אותו טלפון כותב) / על תקלה דומה באותה קבוצה (2+ מילים משמעותיות משותפות)
+// → t.repeat = [{ id, why }]. נבדק כל 2 דק׳ לקריאות פתוחות מ-3 הימים האחרונים; מחושב מחדש כשמגיעות הודעות חדשות.
+const REPEAT_MS = 3 * 86400000;
+const REPEAT_STOP = new Set('של את על עם לא כן זה זו גם אני אנחנו יש אין לי לך לו לה מה איך מתי למה אבל או כל עוד רק היי הי שלום תודה בבקשה בוקר טוב ערב אפשר צריך רוצה עכשיו שוב כבר היום מחר אתמול יכול יכולה יכולים לעזור עזרה הזה הזאת אצלי אצלנו קריאה נפתחה טכנאי סטטוס נושא'.split(' '));
+const isStaffish = (m) => m.staff || /קריאה\s+\S+\s+נפתחה|סטטוס:|טכנאי:/.test(m.text || '');
+function repeatInfo(t) {
+  const ins = store.messages(t.id).filter((m) => m.dir === 'in' && !isStaffish(m));
+  return {
+    phones: new Set(ins.map((m) => m.senderPhone).filter(Boolean)),
+    words: new Set(ins.slice(0, 8).map((m) => m.text || '').concat(t.aiSummary || '').join(' ')
+      .replace(/[^\u0590-\u05FFa-zA-Z0-9 ]+/g, ' ').toLowerCase().split(/\s+/)
+      .filter((w) => !REPEAT_STOP.has(w))
+      .map((w) => w.replace(/^[והבלמש](?=[\u0590-\u05FF]{3,})/, ''))
+      .filter((w) => w.length >= 3 && !REPEAT_STOP.has(w) && !/^\d+$/.test(w))),
+  };
+}
+function checkRepeats() {
+  const nowT = now();
+  for (const t of db.tickets) {
+    if (t.status === 'closed' || nowT - (t.createdAt || 0) > REPEAT_MS) continue;
+    if (t.repeatAt && t.repeatAt >= (t.lastInAt || t.createdAt)) continue;
+    t.repeatAt = nowT;
+    const prev = db.tickets.filter((x) => x.id !== t.id && x.instanceId === t.instanceId && x.chatId === t.chatId
+      && x.createdAt < t.createdAt && t.createdAt - x.createdAt <= REPEAT_MS);
+    const out = [];
+    if (prev.length) {
+      const me = t.isGroup ? repeatInfo(t) : null;
+      for (const x of prev.sort((a, b) => b.createdAt - a.createdAt)) {
+        if (!t.isGroup) { out.push({ id: x.id, why: 'אותו לקוח' }); continue; }
+        const o = repeatInfo(x);
+        const sameUser = [...me.phones].some((p) => o.phones.has(p));
+        const shared = [...me.words].filter((w) => o.words.has(w));
+        if (shared.length >= 2) out.push({ id: x.id, why: 'תקלה דומה: ' + shared.slice(0, 3).join(', ') });
+        else if (sameUser) out.push({ id: x.id, why: 'אותו משתמש' });
+      }
+    }
+    const old = JSON.stringify(t.repeat || null), nu = out.length ? out.slice(0, 5) : null;
+    t.repeat = nu;
+    if (JSON.stringify(nu) !== old) emitTicket(t);
+  }
+}
+setInterval(() => { try { checkRepeats(); } catch (e) { log('checkRepeats', e.message); } }, 120000);
+setTimeout(() => { try { checkRepeats(); } catch (e) { log('checkRepeats', e.message); } }, 15000);
+
 // 📶 זיהוי מפעיל (גרסה 102) – דרך השירות carrier-lookup שרץ באותו שרת (localhost:8081, Twilio Lookup).
 // הטוקן נקרא מ-/etc/carrier-lookup.env בזמן ריצה (לא בקוד). כל בדיקה עולה כסף ב-Twilio – יש cache של 6 שעות בשירות.
 function carrierToken() {
