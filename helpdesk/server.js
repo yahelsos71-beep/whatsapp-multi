@@ -323,6 +323,43 @@ async function eveningReturn() {
   eveningBusy = false;
 }
 setInterval(eveningReturn, 60 * 1000);
+// ---------- 🌙 18:00 – "נחזור אליך מחר בבוקר" (גרסה 109) ----------
+// כל יום ב-18:00 (חלון עד 18:30, למקרה של הפעלה מחדש): קריאה פרטית פתוחה שהלקוח מחכה בה לתשובה מנציג (awaiting),
+// לא מושהית ובלי שיחת AI פעילה – הודעה אחת לקריאה (t.tomorrowNoticeAt). מענה אוטומטי לא נחשב תשובה.
+const TOMORROW_AT = 18 * 60;
+const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+function nextWorkText() {
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: (db.config.hours && db.config.hours.tz) || 'Asia/Jerusalem', weekday: 'short' }).format(new Date()));
+  const days = (db.config.hours && db.config.hours.days && db.config.hours.days.length) ? db.config.hours.days : [0, 1, 2, 3, 4];
+  if (days.includes((wd + 1) % 7)) return 'מחר בבוקר';
+  for (let i = 2; i <= 7; i++) { const d = (wd + i) % 7; if (days.includes(d)) return `ביום ${HE_DAYS[d]} בבוקר`; }
+  return 'מחר בבוקר';
+}
+let tomorrowBusy = false;
+async function tomorrowNotice() {
+  const { mins } = ilNowParts();
+  if (tomorrowBusy || mins < TOMORROW_AT || mins > TOMORROW_AT + 30) return;
+  tomorrowBusy = true;
+  try {
+    const due = db.tickets.filter((t) => !t.isGroup && t.status === 'open' && t.awaiting && !t.aiChat && !t.tomorrowNoticeAt
+      && !(t.snoozeUntil && t.snoozeUntil > now()) && !optedOut(t.phone));
+    if (!due.length) return;
+    const when = nextWorkText();
+    log(`tomorrow notice: ${due.length} tickets (${when})`);
+    for (const t of due) {
+      t.tomorrowNoticeAt = now();
+      const dn = displayName(t);
+      const nm = dn && !/^[\d+\s-]+$/.test(dn) ? ' ' + dn.split(' ')[0] : '';
+      const text = `שלום${nm} 🙏\nתודה שפנית אלינו. הפנייה שלך התקבלה ונמצאת בטיפול – נחזור אליך ${when}.\nצוות KC Group`;
+      try { await sendText(t, text, null, { auto: true, byName: '🌙 הודעת ערב' }); note(t, `🌙 נשלחה ללקוח הודעת "נחזור ${when}"`); }
+      catch (e) { note(t, '⚠️ הודעת "נחזור מחר" לא נשלחה: ' + e.message); }
+      emitTicket(t);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  } catch (e) { log('tomorrow notice', e.message); }
+  finally { tomorrowBusy = false; }
+}
+setInterval(tomorrowNotice, 60 * 1000);
 // ---------- הבוט שותק אחרי שעובד ענה ----------
 const quietMark = new Map(); // "inst|chat" -> {at,userId} – עובד כתב מהמסך "וואטסאפ" בלי קריאה פתוחה
 function recentHumanReply(instanceId, chatId) {
