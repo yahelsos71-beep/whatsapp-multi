@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const store = require('./lib/store');
 const ga = require('./lib/greenapi');
-const { routeTicket, intake, suggestResolution, parseTask } = require('./lib/ai');
+const { routeTicket, intake, suggestResolution, parseTask, aiConverse } = require('./lib/ai');
 const { parseSheet, fixMojibake } = require('./lib/sheet');
 
 const { db } = store;
@@ -449,6 +449,69 @@ async function finishRouting(t, departmentId, reason, summary, aiReply, { silent
 }
 
 // =====================================================================
+// 🤖 שיחת AI (גרסה 106): עובד מפנה שיחה פרטית ל-AI – הוא ממשיך לשוחח עם הלקוח ועוזר לפתור.
+// t.aiChat = { by, byName, at, turns }. עוצר כשעובד כותב (מהמוקד/מהטלפון), מעביר, סוגר, או לוחץ "עצור".
+// ה-AI עוצר לבד ומחזיר לעובד: הלקוח מבקש נציג / צריך מחיר-טכנאי-גישה / לא הצליח / 10 הודעות.
+// =====================================================================
+const AI_CHAT_MAX = 10;
+const aiChatTimers = new Map();
+const aiChatBusy = new Set();
+function scheduleAiChat(t, delayMs) {
+  clearTimeout(aiChatTimers.get(t.id));
+  const d = delayMs ?? Math.max(2, Number(db.config.ai.replyDelaySec ?? 8)) * 1000;
+  aiChatTimers.set(t.id, setTimeout(() => { aiChatTimers.delete(t.id); runAiChat(t).catch((e) => log('aiChat', e.message)); }, d));
+}
+function stopAiChat(t, why) {
+  if (!t.aiChat) return false;
+  clearTimeout(aiChatTimers.get(t.id)); aiChatTimers.delete(t.id);
+  t.aiChat = null;
+  note(t, `🤖 ה-AI הפסיק לשוחח – ${why}`);
+  emitTicket(t);
+  return true;
+}
+async function runAiChat(t) {
+  if (!t.aiChat) return;
+  if (t.status !== 'open' || t.isGroup) { t.aiChat = null; emitTicket(t); return; }
+  if (aiChatBusy.has(t.id)) { scheduleAiChat(t, 3000); return; }
+  const msgs = store.messages(t.id).filter((m) => m.dir !== 'note');
+  const lastMsg = msgs[msgs.length - 1];
+  if (!lastMsg || lastMsg.dir !== 'in') return; // אין הודעה חדשה מהלקוח
+  aiChatBusy.add(t.id);
+  const startedAt = now();
+  try {
+    const transcript = msgs.slice(-40).map((m) => {
+      const who = m.dir === 'in' ? 'לקוח' : m.aiBot ? 'עוזר' : m.auto ? 'הודעה אוטומטית' : 'נציג';
+      return `${who}: ${m.text || `[${{ image: 'תמונה', video: 'וידאו', audio: 'הקלטה קולית', file: 'קובץ', location: 'מיקום' }[m.type] || m.type}]`}`;
+    }).join('\n');
+    const turns = t.aiChat.turns || 0;
+    const r = await aiConverse(db.config, { customerName: whoIs(t), transcript, turns, maxTurns: AI_CHAT_MAX });
+    if (!t.aiChat || t.status !== 'open') return; // בינתיים עובד התערב / נסגר
+    if (r.reply) {
+      try { await sendText(t, r.reply, null, { auto: true, byName: '🤖 עוזר AI', aiBot: true }); }
+      catch (e) { r.action = 'handoff'; r.error = 'ההודעה לא נשלחה: ' + e.message; }
+    }
+    if (!t.aiChat) return;
+    if (r.action === 'reply' && !r.error) {
+      t.aiChat.turns = turns + 1;
+      t.awaiting = false; t.lastOutAt = now();
+      emitTicket(t);
+      // הלקוח כתב שוב בזמן שה-AI חשב → עונים גם על זה
+      const after = store.messages(t.id).filter((m) => m.dir === 'in' && m.ts >= startedAt);
+      if (after.length && store.messages(t.id).filter((m) => m.dir !== 'note').slice(-1)[0].dir === 'in') scheduleAiChat(t);
+      return;
+    }
+    const solved = r.action === 'solved' && !r.error;
+    t.aiChat = null;
+    t.awaiting = !solved;
+    if (r.summary) t.aiSummary = r.summary;
+    note(t, (solved ? '🤖✅ ה-AI סיים – הלקוח אישר שהבעיה נפתרה. אפשר לסגור את הקריאה.' : `🤖↩️ ה-AI החזיר את השיחה אליך${r.error ? ` (${r.error})` : ''}`) + (r.summary ? `\n📝 ${r.summary}` : ''));
+    emitTicket(t);
+    if (t.assigneeId) sendTo(t.assigneeId, { type: 'ai-handoff', ticketId: t.id, customer: whoIs(t), solved });
+    log(`aiChat #${t.id} ${solved ? 'solved' : 'handoff'}${r.error ? ' – ' + r.error : ''}`);
+  } finally { aiChatBusy.delete(t.id); }
+}
+
+// =====================================================================
 // שליחה
 // =====================================================================
 const sentIds = new Set();
@@ -734,6 +797,7 @@ async function handleNotification(inst, body) {
     }
     addMessage(t, { ...m, dir: 'out', ts, idMessage: body.idMessage, byName: type === 'outgoingMessageReceived' ? 'מהטלפון' : 'API' });
     t.awaiting = false; t.lastOutAt = ts;
+    if (type === 'outgoingMessageReceived') stopAiChat(t, 'נכתבה הודעה מהטלפון');
     emitTicket(t);
     return;
   }
@@ -846,6 +910,7 @@ async function handleNotification(inst, body) {
   if (t.snoozeUntil) { t.snoozeUntil = null; note(t, '▶ הלקוח כתב – הקריאה חזרה מהשהיה'); }
   emitTicket(t, { sound: isNew ? (ringNew ? 'new' : null) : 'msg' });
   if (t.status === 'routing') scheduleRouting(t, t.aiTurns ? Math.max(2, Number(db.config.ai.replyDelaySec ?? 8)) * 1000 : undefined);
+  if (t.aiChat && !isGroup && t.status === 'open') scheduleAiChat(t);
 }
 
 const pollers = new Map(); // instId -> { stop }
@@ -1198,6 +1263,7 @@ route('POST', /^\/api\/tickets\/(\d+)\/send$/, async (req, res, { user, params }
     if (!t.assigneeId) t.assigneeId = user.id;
     note(t, `👤 ${user.name} לקח/ה את השיחה מהעוזר`);
   }
+  stopAiChat(t, `${user.name} התערב/ה בשיחה`);
   try {
     // תגובה להודעה מסוימת: מאתרים את ההודעה בקריאה (או בקריאות קודמות של אותו צ'אט)
     let quoted = null;
@@ -1216,6 +1282,7 @@ route('POST', /^\/api\/tickets\/(\d+)\/send$/, async (req, res, { user, params }
 route('POST', /^\/api\/tickets\/(\d+)\/upload$/, async (req, res, { user, params }) => {
   const t = myTicket(user, params[0], res); if (!t) return;
   if (t.status === 'closed') return send(res, 400, { error: 'הקריאה סגורה' });
+  stopAiChat(t, `${user.name} שלח/ה קובץ`);
   const inst = instById(t.instanceId);
   const fileName = decodeURIComponent(req.headers['x-file-name'] || 'file');
   const caption = decodeURIComponent(req.headers['x-caption'] || '');
@@ -1244,9 +1311,28 @@ route('POST', /^\/api\/tickets\/(\d+)\/transfer$/, async (req, res, { user, para
   const dep = db.config.departments.find((d) => d.userId === to.id);
   if (dep) t.departmentId = dep.id;
   if (t.status === 'routing') { t.status = 'open'; clearRouting(t); }
+  stopAiChat(t, 'השיחה הועברה');
   note(t, `↪️ ${user.name} העביר/ה את השיחה ${from ? 'מ' + from.name + ' ' : ''}ל${to.name}${b.note ? ': ' + b.note : ''}`);
   if (oldAssignee && oldAssignee !== to.id && userById(oldAssignee)?.role !== 'admin') sendTo(oldAssignee, { type: 'remove', id: t.id });
   emitTicket(t, { sound: 'new' });
+  send(res, 200, summary(t));
+});
+
+// 🤖 הפניית השיחה ל-AI / עצירה (גרסה 106)
+route('POST', /^\/api\/tickets\/(\d+)\/ai-chat$/, async (req, res, { user, params }) => {
+  const t = myTicket(user, params[0], res); if (!t) return;
+  const b = await readJson(req);
+  if (!b.on) { stopAiChat(t, `${user.name} עצר/ה`); return send(res, 200, summary(t)); }
+  if (t.isGroup) return send(res, 400, { error: 'הפניה ל-AI – רק בשיחות פרטיות' });
+  if (t.status !== 'open') return send(res, 400, { error: 'הקריאה לא פתוחה' });
+  if (!db.config.ai.enabled || !db.config.ai.apiKey) return send(res, 400, { error: 'ה-AI כבוי בהגדרות (🛠 ניהול)' });
+  if (t.aiChat) return send(res, 200, summary(t));
+  t.aiChat = { by: user.id, byName: user.name, at: now(), turns: 0 };
+  if (t.snoozeUntil) t.snoozeUntil = null;
+  note(t, `🤖 ${user.name} הפנה/תה את השיחה ל-AI – הוא ממשיך עם הלקוח. כל הודעה שלך עוצרת אותו`);
+  emitTicket(t);
+  log(`aiChat #${t.id} on by ${user.name}`);
+  scheduleAiChat(t, 500); // אם הלקוח מחכה לתשובה – ה-AI עונה מיד
   send(res, 200, summary(t));
 });
 
@@ -1312,7 +1398,7 @@ route('POST', /^\/api\/tickets\/(\d+)\/close$/, async (req, res, { user, params 
   const b = await readJson(req);
   const resolution = String(b.resolution || '').trim();
   if (resolution.length < 3 && !user.quickClose) return send(res, 400, { error: 'כדי לסגור – כתוב בקצרה מה בוצע' });
-  t.status = 'closed'; t.closedAt = now(); t.closedBy = user.id; t.awaiting = false; t.snoozeUntil = null;
+  t.status = 'closed'; t.closedAt = now(); t.closedBy = user.id; t.awaiting = false; t.snoozeUntil = null; if (t.aiChat) { clearTimeout(aiChatTimers.get(t.id)); t.aiChat = null; }
   t.resolution = resolution;
   note(t, `✅ הקריאה נסגרה על ידי ${user.name}${resolution ? `\n📝 מה בוצע: ${resolution}` : ''}`);
   emitTicket(t);
@@ -1324,7 +1410,7 @@ route('POST', /^\/api\/tickets\/(\d+)\/reopen$/, (req, res, { user, params }) =>
   const t = ticketById(params[0]);
   if (!t || !canSee(user, t)) return send(res, 404, { error: 'לא נמצא' });
   if (openTicketFor(t.instanceId, t.chatId)) return send(res, 400, { error: 'כבר יש קריאה פתוחה ללקוח הזה' });
-  t.status = 'open'; t.closedAt = null;
+  t.status = 'open'; t.closedAt = null; t.aiChat = null;
   if (user.role !== 'admin') t.assigneeId = user.id;
   note(t, `🔄 הקריאה נפתחה מחדש על ידי ${user.name}`);
   emitTicket(t);

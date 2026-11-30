@@ -266,6 +266,10 @@ function onEvent(ev) {
       Sounds.newMessage();
       notify(ev.sound === 'new' ? 'קריאה חדשה' : 'הודעה חדשה', `${t.customerName}: ${t.lastText || ''}`);
     }
+  } else if (ev.type === 'ai-handoff') {
+    const msg = ev.solved ? `🤖✅ ${ev.customer}: ה-AI פתר – אפשר לסגור את הקריאה` : `🤖↩️ ${ev.customer}: ה-AI החזיר את השיחה אליך`;
+    toast(msg, !ev.solved, 12000);
+    notify(msg, 'לחץ כדי לחזור למוקד');
   } else if (ev.type === 'vendorbot') {
     if (ev.human) vendorHumanPop(ev); else toast(ev.text, !/^✅|^⏳/.test(ev.text), 15000);
     notify(ev.human ? `✅ נציג של ${ev.vendor || 'הספק'} ענה` : '🏢 קריאה לספק', ev.text);
@@ -448,7 +452,7 @@ function renderList() {
           ${t.status === 'routing' ? `<span class="chip">🤖 ${t.aiTurns ? 'העוזר מברר עם הלקוח...' : 'מנתב...'}</span>` : t.departmentName ? `<span class="chip dep">${esc(t.departmentName)}</span>` : ''}
           ${S.me.role === 'admin' && t.assigneeName ? `<span class="chip who">👤 ${esc(t.assigneeName)}</span>` : ''}
           ${t.awaiting ? `<span class="chip waittime">⏳ ${waitText(wait)}</span>` : ''}
-          ${t.snoozeUntil ? `<span class="chip who">⏸ עד ${fmtWhen(t.snoozeUntil)}</span>` : ''}
+          ${t.snoozeUntil ? `<span class="chip who">⏸ עד ${fmtWhen(t.snoozeUntil)}</span>` : ''}${t.aiChat ? '<span class="chip aichat">🤖 AI</span>' : ''}
         </div>
       </div></div>`;
   }).join('');
@@ -460,7 +464,7 @@ setInterval(renderList, 30000);
 let lastRemind = Date.now();
 setInterval(() => {
   if (!S.me) return;
-  const waiting = [...S.tickets.values()].some((t) => t.assigneeId === S.me.id && t.awaiting);
+  const waiting = [...S.tickets.values()].some((t) => t.assigneeId === S.me.id && t.awaiting && !t.aiChat);
   if (!waiting) { lastRemind = Date.now(); return; }
   if (Date.now() - lastRemind >= Sounds.settings.remindSec * 1000) {
     lastRemind = Date.now();
@@ -527,7 +531,7 @@ function renderChatHead() {
       ${t.isGroup ? '<small>👥 קבוצה</small>' : ''} <small>#${t.id} · 📱 ${esc(t.instanceName)}${t.departmentName ? ' · ' + esc(t.departmentName) : ''}${t.assigneeName ? ' · 👤 ' + esc(t.assigneeName) : ''}${t.status === 'closed' ? ' · ✅ סגורה' : ''}</small></div>
     ${ro ? '<span class="chip">צפייה בלבד</span>' : t.status === 'closed'
       ? '<button id="reopenBtn">🔄 פתח מחדש</button>'
-      : `${t.snoozeUntil ? `<span class="chip who">⏸ מושהית עד ${fmtWhen(t.snoozeUntil)}</span><button id="unsnoozeBtn">▶ החזר עכשיו</button>` : '<button id="snoozeBtn" title="עדיין לא סגרנו – מתכתבים עם הלקוח. הקריאה תעבור ל״מושהות״ ותחזור עם תזכורת">⏸ השהה</button>'}<button id="transferBtn">↪️ העבר שיחה</button><button class="primary" id="closeBtn">✅ סגור קריאה</button>`}
+      : `${t.snoozeUntil ? `<span class="chip who">⏸ מושהית עד ${fmtWhen(t.snoozeUntil)}</span><button id="unsnoozeBtn">▶ החזר עכשיו</button>` : '<button id="snoozeBtn" title="עדיין לא סגרנו – מתכתבים עם הלקוח. הקריאה תעבור ל״מושהות״ ותחזור עם תזכורת">⏸ השהה</button>'}${t.aiChat ? `<span class="chip aichat">🤖 ה-AI משוחח עם הלקוח${t.aiChat.turns ? ' · ' + t.aiChat.turns + ' הודעות' : ''}</span><button id="aiStopBtn" title="עצירת ה-AI – אתה ממשיך עם הלקוח (גם כל הודעה שלך עוצרת אותו)">⏹ עצור AI</button>` : !t.isGroup && t.status === 'open' ? '<button id="aiChatBtn" title="ה-AI ימשיך לשוחח עם הלקוח ויעזור לו לפתור (למשל הגדרת אאוטלוק בנייד). כל הודעה שלך עוצרת אותו">🤖 הפנה ל-AI</button>' : ''}<button id="transferBtn">↪️ העבר שיחה</button><button class="primary" id="closeBtn">✅ סגור קריאה</button>`}
     ${S.targets.length && !ro ? `<button id="svcBtn" title="שליחת קריאת שירות בוואטסאפ">🛠 ${S.targets.length === 1 ? 'קריאה ל' + esc(S.targets[0].name) : 'קריאת שירות'}</button>` : ''}
     ${S.mondayVcat && t.isGroup && !ro ? `<button id="vcatBtn" title="משנה במאנדיי את סטטוס הקריאה של הקבוצה ל״העבר ל-VCAT״">🔁 העבר לויקאט</button>` : ''}
     ${!t.isGroup ? `<button class="ghost" id="carrierTBtn" title="זיהוי המפעיל הסלולרי של הלקוח">📶 מפעיל</button>` : ''}
@@ -541,6 +545,8 @@ function renderChatHead() {
   if ($('#snoozeBtn')) $('#snoozeBtn').onclick = () => snoozeDialog(t);
   if ($('#unsnoozeBtn')) $('#unsnoozeBtn').onclick = async () => { try { await api('POST', `/api/tickets/${t.id}/snooze`, { until: null }); toast('הקריאה חזרה לרשימה ▶'); } catch (e) { toast(e.message, true); } };
   if ($('#closeBtn')) $('#closeBtn').onclick = closeTicket;
+  if ($('#aiChatBtn')) $('#aiChatBtn').onclick = async () => { try { await api('POST', `/api/tickets/${t.id}/ai-chat`, { on: true }); toast('🤖 ה-AI ממשיך עם הלקוח. כל הודעה שלך עוצרת אותו'); } catch (e) { toast(e.message, true); } };
+  if ($('#aiStopBtn')) $('#aiStopBtn').onclick = async () => { try { await api('POST', `/api/tickets/${t.id}/ai-chat`, { on: false }); toast('⏹ ה-AI עצר – השיחה אצלך'); } catch (e) { toast(e.message, true); } };
   $('#waHistBtn').onclick = () => waHistoryDialog(t);
   if ($('#dialBtn')) $('#dialBtn').onclick = () => dialPhone(localPhone(t.phone), t.customerName);
   if ($('#carrierTBtn')) $('#carrierTBtn').onclick = () => carrierDialog(localPhone(t.phone), true);
@@ -2594,7 +2600,7 @@ function overdueCheck() {
   const now = Date.now();
   for (const id of Object.keys(overdueAck)) if (!S.tickets.has(id)) delete overdueAck[id];
   const mine = [...S.tickets.values()].filter((t) => t.status !== 'closed' && t.assigneeId === S.me.id
-    && !(t.snoozeUntil && t.snoozeUntil > now) && t.createdAt && overdueDue(t, now));
+    && !t.aiChat && !(t.snoozeUntil && t.snoozeUntil > now) && t.createdAt && overdueDue(t, now));
   const el = document.getElementById('overduePop');
   if (ilHour() < OVERDUE_FROM_HOUR) { if (el) el.remove(); return; }
   if (el) { if (!mine.some((t) => t.id === el.dataset.id)) el.remove(); return; }

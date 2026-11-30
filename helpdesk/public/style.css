@@ -567,3 +567,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 :root[data-skin="tech"] .top .dropmenu button:hover { background: rgba(0,229,255,.1) !important; }
 /* 🔁 תקלה חוזרת (גרסה 103) */
 .chip.repeat { background: #fff3e0; color: #b45309; border: 1px solid #f59e0b; font-weight: 600; }
+
+/* 🤖 שיחת AI (גרסה 106) */
+.chip.aichat { background: #7c4dff; color: #fff; font-size: 13px; padding: 4px 10px; animation: aipulse 2s ease-in-out infinite; }
+@keyframes aipulse { 50% { opacity: .6; } }
+#aiChatBtn { background: #ede7ff; color: #4a2db8; }
+:root[data-theme="dark"] #aiChatBtn { background: #2f2552; color: #cfc0ff; }
