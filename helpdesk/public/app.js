@@ -932,6 +932,7 @@ async function mondayVcat(t, item) {
   try {
     const r = await api('POST', `/api/tickets/${t.id}/monday-vcat`, item ? { itemId: item.id, itemName: item.name } : {});
     if (r.ok) return toast(`✅ הועבר לויקאט במאנדיי: ${r.name}`, false, 5000);
+    if (r.already) return toast(`כל הקריאות הפתוחות של "${t.customerName}" כבר אצל ויקאט`, false, 6000);
     if (!r.items.length) return toast(`לא נמצאה במאנדיי קריאה פתוחה של "${t.customerName}"`, true, 7000);
     openModal(`<h3>🔁 איזו קריאה להעביר לויקאט?</h3>
       <div class="hint">יש כמה קריאות פתוחות של ${esc(t.customerName)} במאנדיי</div>

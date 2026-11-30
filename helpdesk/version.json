@@ -1,7 +1,7 @@
 {
-  "version": 107,
+  "version": 108,
   "files": {
-    "server.js": "8690b183d282f1123bf9b18c626a8d6fa7ae7b4040b46f092675d83494c152d5",
+    "server.js": "e91b5ef1dbc0f0c9e75247a6c1c83532a6a61ecd6e0888aef6c55d73c8b2c3df",
     "reset-password.js": "f91157c027c9a9d6025e83f09be93cd6e6463c5b824b47a96053a45c9bab8d07",
     "reset-password.bat": "662bfbec8b94b264fd7b585a365f389415b8ec66bea540e876418e7a3f805187",
     "README-HE.txt": "df99092cc82f3de6e6d685ca604d95e154879a4a75ba6a0854e4134dd27e5cf3",
@@ -16,11 +16,11 @@
     "lib/store.js": "230b5a6411950c62fe982851cf21d2ed7326e1a5b533db47d7a6e10d8543380b",
     "lib/svccalls.js": "106626521b849d3f551b14a316fc39496a73fff36a98802b1f6851ddfc1fb2c7",
     "lib/vendorbot.js": "bae0bbb18150fe47210fcbf4ba3c1e3b2445ff61833abfecc8b6366034cfb63b",
-    "public/app.js": "dd864e591cc87f4a142cfc4e8545d7c78562c0e46dcbc5a6c8f88d52885a885a",
-    "public/changelog.json": "0dd7cc327f0cef3b2f08f959934d835ad214505407b09292aa2f67191baeae37",
+    "public/app.js": "0b08301aa841d04dc190d46db7b0edb3ae305a947ed88107582b8b4d28eeecc0",
+    "public/changelog.json": "19331050ca6e0dabed4346c3ee71d076ad1baab8fea52064bf6c31d21703855f",
     "public/index.html": "aa2b1c4a3fa4ecfcea74c0506ca9133d5d6363a0c75e553b19db955cf5ded8e0",
     "public/sounds.js": "682d2fbb4946501c4c87f28a8386b7aadd81744069ea58f3a4c02c59397affea",
     "public/style.css": "a57621cef7f01c51e745002f63d32067c81333d357c7ebb449c36d76ca1bb26b"
   },
-  "notes": "🤖📷 ה-AI רואה עכשיו תמונות וצילומי מסך שהלקוח שולח, ומדריך לפיהם"
+  "notes": "העבר לויקאט: קריאות שכבר אצל ויקאט לא נספרות – קריאה חדשה אחת מועברת מיד בלי חלון בחירה"
 }

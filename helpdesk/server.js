@@ -2556,8 +2556,12 @@ route('POST', /^\/api\/tickets\/(\d+)\/monday-vcat$/, async (req, res, { user, p
     let item = b.itemId ? { id: String(b.itemId), name: String(b.itemName || '') } : null;
     if (!item) {
       const r = await mondayCall('/find', { group: t.customerName });
-      if (r.items.length !== 1) return send(res, 200, { ok: false, items: r.items, all: r.all });
-      item = r.items[0];
+      // קריאות שכבר אצל ויקאט לא נספרות – מעבירים רק את החדשות
+      const atVcat = (x) => /VCAT/i.test(String(x.status || ''));
+      const fresh = r.items.filter((x) => !atVcat(x));
+      if (!fresh.length && r.items.length) return send(res, 200, { ok: false, items: [], already: true, all: r.all });
+      if (fresh.length !== 1) return send(res, 200, { ok: false, items: fresh, all: r.all });
+      item = fresh[0];
     }
     const r = await mondayCall('/set', { group: t.customerName, id: item.id });
     note(t, `🔁 ${user.name} העביר/ה לויקאט במאנדיי: "${r.name || item.name}" ← ${r.status}`);
