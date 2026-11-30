@@ -324,7 +324,7 @@ async function eveningReturn() {
 }
 setInterval(eveningReturn, 60 * 1000);
 // ---------- 🌙 18:00 – "נחזור אליך מחר בבוקר" (גרסה 109) ----------
-// כל יום ב-18:00 (חלון עד 18:30, למקרה של הפעלה מחדש): קריאה פרטית פתוחה שהלקוח מחכה בה לתשובה מנציג (awaiting),
+// כל יום ב-18:00 (חלון עד 18:30, למקרה של הפעלה מחדש): קריאה פרטית פתוחה שהלקוח מחכה בה לתשובה מנציג (awaiting) וכתב היום (גרסה 110),
 // לא מושהית ובלי שיחת AI פעילה – הודעה אחת לקריאה (t.tomorrowNoticeAt). מענה אוטומטי לא נחשב תשובה.
 const TOMORROW_AT = 18 * 60;
 const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
@@ -337,11 +337,12 @@ function nextWorkText() {
 }
 let tomorrowBusy = false;
 async function tomorrowNotice() {
-  const { mins } = ilNowParts();
+  const { mins, secs } = ilNowParts();
   if (tomorrowBusy || mins < TOMORROW_AT || mins > TOMORROW_AT + 30) return;
+  const dayStart = now() - (mins * 60 + secs) * 1000; // חצות היום, שעון ישראל
   tomorrowBusy = true;
   try {
-    const due = db.tickets.filter((t) => !t.isGroup && t.status === 'open' && t.awaiting && !t.aiChat && !t.tomorrowNoticeAt
+    const due = db.tickets.filter((t) => !t.isGroup && t.status === 'open' && t.awaiting && !t.aiChat && !t.tomorrowNoticeAt && (t.lastInAt || t.createdAt) >= dayStart
       && !(t.snoozeUntil && t.snoozeUntil > now()) && !optedOut(t.phone));
     if (!due.length) return;
     const when = nextWorkText();
