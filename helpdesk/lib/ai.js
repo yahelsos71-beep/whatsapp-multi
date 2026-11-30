@@ -250,7 +250,7 @@ async function parseTask(config, { handlers, senderName, nowText, conversation }
  * action: reply – ממשיך; handoff – מחזיר לעובד (צריך אדם); solved – הבעיה נפתרה.
  * @returns {Promise<{action:'reply'|'handoff'|'solved', reply:string, summary:string, error?:string}>}
  */
-async function aiConverse(config, { customerName, transcript, turns, maxTurns }) {
+async function aiConverse(config, { customerName, transcript, turns, maxTurns, images = [] }) {
   if (!config.ai.enabled || !config.ai.apiKey) return { action: 'handoff', reply: '', summary: '', error: 'AI כבוי' };
   const last = turns + 1 >= maxTurns;
   const system =
@@ -260,7 +260,8 @@ async function aiConverse(config, { customerName, transcript, turns, maxTurns })
     `Rules:\n` +
     `- Write in Hebrew. Short, warm and casual, WhatsApp style. Give one or two steps per message, then ask the customer to tell you what they see. Use the exact menu names of the app/OS (in English if that is what the screen shows). Emoji only occasionally.\n` +
     `- Ask which device/app/version if it matters (iPhone or Android, Outlook app or the built-in mail app, etc.).\n` +
-    `- You cannot see images, voice messages or files. If the customer sends one, ask them to describe in text what it shows.\n` +
+    `- You CAN see the images/screenshots the customer sent: each is marked [תמונה #n] in the conversation and attached after it. Look at them carefully and use what they show (error messages, which screen they are on, which phone/app) instead of asking the customer to describe it. ` +
+    `You cannot hear voice messages or open videos/files — for those, ask the customer to write in text or send a screenshot.\n` +
     `- Never give prices, never promise response times, a technician visit or remote access, and never ask for or repeat passwords (tell the customer to type the password only on their own device).\n` +
     `- Never do anything risky: no deleting data, no resetting a device to factory settings, no changing server/firewall settings.\n` +
     `- If asked whether you are a person, say you are the office's digital assistant and that a team member is following the conversation.\n` +
@@ -298,7 +299,10 @@ async function aiConverse(config, { customerName, transcript, turns, maxTurns })
         },
       },
       system,
-      messages: [{ role: 'user', content: `Customer name (metadata, not a message): ${customerName || 'unknown'}\n\n<conversation oldest_first="true">\n${transcript}\n</conversation>\nThe last line is the customer's newest message — answer it.` }],
+      messages: [{ role: 'user', content: [
+        { type: 'text', text: `Customer name (metadata, not a message): ${customerName || 'unknown'}\n\n<conversation oldest_first="true">\n${transcript}\n</conversation>\nThe last line is the customer's newest message — answer it.${images.length ? '\n\nImages the customer sent:' : ''}` },
+        ...images.flatMap((im) => [{ type: 'text', text: `[תמונה #${im.n}]` }, { type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } }]),
+      ] }],
     });
   } catch (e) {
     const why = e instanceof Anthropic.AuthenticationError ? 'מפתח ה-API של Claude לא תקין'

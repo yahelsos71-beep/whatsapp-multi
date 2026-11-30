@@ -469,6 +469,23 @@ function stopAiChat(t, why) {
   emitTicket(t);
   return true;
 }
+// מוריד תמונה של לקוח (קישור Green API) → base64 ל-Claude. נשמר בזיכרון כדי לא להוריד שוב בכל הודעה
+const aiImgCache = new Map();
+async function aiImage(m) {
+  if (aiImgCache.has(m.id)) return aiImgCache.get(m.id);
+  let out = null;
+  try {
+    const r = await fetch(m.url, { signal: AbortSignal.timeout(20000) });
+    const mime = String(r.headers.get('content-type') || m.mime || '').split(';')[0].trim();
+    if (r.ok && ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(mime)) {
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length <= 4.5 * 1024 * 1024) out = { mime, data: buf.toString('base64') };
+    }
+  } catch (e) { log('aiImage', e.message); }
+  aiImgCache.set(m.id, out);
+  if (aiImgCache.size > 200) aiImgCache.delete(aiImgCache.keys().next().value);
+  return out;
+}
 async function runAiChat(t) {
   if (!t.aiChat) return;
   if (t.status !== 'open' || t.isGroup) { t.aiChat = null; emitTicket(t); return; }
@@ -479,12 +496,19 @@ async function runAiChat(t) {
   aiChatBusy.add(t.id);
   const startedAt = now();
   try {
-    const transcript = msgs.slice(-40).map((m) => {
+    const recent = msgs.slice(-40);
+    // 📷 התמונות של הלקוח (4 האחרונות) – ה-AI רואה אותן (גרסה 107)
+    const imgMsgs = recent.filter((m) => m.dir === 'in' && m.type === 'image' && m.url).slice(-4);
+    const images = [];
+    for (const m of imgMsgs) { const im = await aiImage(m); if (im) images.push({ n: images.length + 1, id: m.id, ...im }); }
+    const transcript = recent.map((m) => {
       const who = m.dir === 'in' ? 'לקוח' : m.aiBot ? 'עוזר' : m.auto ? 'הודעה אוטומטית' : 'נציג';
+      const im = images.find((x) => x.id === m.id);
+      if (im) return `${who}: [תמונה #${im.n}]${m.text ? ' ' + m.text : ''}`;
       return `${who}: ${m.text || `[${{ image: 'תמונה', video: 'וידאו', audio: 'הקלטה קולית', file: 'קובץ', location: 'מיקום' }[m.type] || m.type}]`}`;
     }).join('\n');
     const turns = t.aiChat.turns || 0;
-    const r = await aiConverse(db.config, { customerName: whoIs(t), transcript, turns, maxTurns: AI_CHAT_MAX });
+    const r = await aiConverse(db.config, { customerName: whoIs(t), transcript, turns, maxTurns: AI_CHAT_MAX, images });
     if (!t.aiChat || t.status !== 'open') return; // בינתיים עובד התערב / נסגר
     if (r.reply) {
       try { await sendText(t, r.reply, null, { auto: true, byName: '🤖 עוזר AI', aiBot: true }); }

@@ -1,14 +1,14 @@
 {
-  "version": 106,
+  "version": 107,
   "files": {
-    "server.js": "3bafeab6e4a0644fc1f77177684da0e49f5dbf6343a883fe5fe7c99f27c330b1",
+    "server.js": "8690b183d282f1123bf9b18c626a8d6fa7ae7b4040b46f092675d83494c152d5",
     "reset-password.js": "f91157c027c9a9d6025e83f09be93cd6e6463c5b824b47a96053a45c9bab8d07",
     "reset-password.bat": "662bfbec8b94b264fd7b585a365f389415b8ec66bea540e876418e7a3f805187",
     "README-HE.txt": "df99092cc82f3de6e6d685ca604d95e154879a4a75ba6a0854e4134dd27e5cf3",
     "start-linux.sh": "adf8f346650fd976fa724eedbb7c016d087839242c804536da5c6e6c8ab9873d",
     "start-linux-test.sh": "2532e7b94a74bb03639a2501ea99a89ef9b209c5cc2bee55b96365db12aad500",
     "new-client.sh": "8024b33cb77409101b048cdf9e6680fbd9866da39e756ba395a9fd9c6f1100b6",
-    "lib/ai.js": "13deba36773b9a8be5224b93ad341dde0a961131557a98ca4ae070be331852f3",
+    "lib/ai.js": "56a5ecec309a6867a0729a9eaee2f74871bffd2de0bcd0d34cb148466461941a",
     "lib/crm.js": "3c201305184905cdc974ec9616ff4bc56304dba7b81847bd2ef5f3765658c078",
     "lib/esl.js": "203d1b9b5c6f81cffebc115d67fd01b640fc2afd1fa0006cfb0c656bf86098b9",
     "lib/greenapi.js": "ac42b3418b86fcca4b0ee8a82116a5a1b1a97fcc206d91d3b5b5338051ba25a3",
@@ -17,10 +17,10 @@
     "lib/svccalls.js": "106626521b849d3f551b14a316fc39496a73fff36a98802b1f6851ddfc1fb2c7",
     "lib/vendorbot.js": "bae0bbb18150fe47210fcbf4ba3c1e3b2445ff61833abfecc8b6366034cfb63b",
     "public/app.js": "dd864e591cc87f4a142cfc4e8545d7c78562c0e46dcbc5a6c8f88d52885a885a",
-    "public/changelog.json": "4220ed28b2092df6ed2d15aa47ecee6dd54b3b300174c41751fc056ccbfcc0b1",
+    "public/changelog.json": "0dd7cc327f0cef3b2f08f959934d835ad214505407b09292aa2f67191baeae37",
     "public/index.html": "aa2b1c4a3fa4ecfcea74c0506ca9133d5d6363a0c75e553b19db955cf5ded8e0",
     "public/sounds.js": "682d2fbb4946501c4c87f28a8386b7aadd81744069ea58f3a4c02c59397affea",
     "public/style.css": "a57621cef7f01c51e745002f63d32067c81333d357c7ebb449c36d76ca1bb26b"
   },
-  "notes": "🤖 כפתור \"הפנה ל-AI\" בשיחה פרטית: ה-AI ממשיך לשוחח עם הלקוח ועוזר לפתור (למשל הגדרת אאוטלוק בנייד). כל הודעה שלך עוצרת אותו | ה-AI מחזיר אליך לבד כשצריך נציג, מחיר או טכנאי, או כשהבעיה נפתרה – עם סיכום בקריאה"
+  "notes": "🤖📷 ה-AI רואה עכשיו תמונות וצילומי מסך שהלקוח שולח, ומדריך לפיהם"
 }
