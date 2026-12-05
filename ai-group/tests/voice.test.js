@@ -107,3 +107,65 @@ test('הקלטה של בן אדם מסומנת בהיסטוריה, ו-send שמ�
   assert.equal(sent.length >= 1, true);
   assert.ok(!chat.history.some((h) => h.who === 'gpt'));
 });
+
+import { speakAny, ttsChain, explainVoiceError, _resetCooldown } from '../lib/voice.js';
+import { createOutbox } from '../lib/outbox.js';
+
+const pcmResponse = () => new Response(JSON.stringify({
+  candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: sine().toString('base64') } }] } }],
+}));
+
+test('גוגל נגמרה המכסה (429) – עוברים אוטומטית ל-OpenAI, ובפעם הבאה לא מנסים את גוגל חצי שעה', async () => {
+  _resetCooldown();
+  const opus = (await toVoiceNote(sine(), ['-f', 's16le', '-ar', '24000', '-ac', '1'])).ogg;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(url.includes('openai') ? 'openai' : 'google');
+    if (url.includes('googleapis')) return new Response('{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}', { status: 429 });
+    return new Response(opus);
+  };
+  const cfgs = [{ provider: 'google', model: 'g', apiKey: 'G' }, { provider: 'openai', model: 'o', apiKey: 'O' }];
+  const fails = [];
+  let t = 1000;
+  const note = await speakAny('שלום', bot, cfgs, { now: () => t, onFail: (c) => fails.push(c.provider) });
+  assert.ok(isOggOpus(note.ogg));
+  assert.deepEqual(fails, ['google']);
+  calls.length = 0;
+  await speakAny('שוב', bot, cfgs, { now: () => t + 60000 });
+  assert.deepEqual(calls, ['openai']); // גוגל במנוחה
+  calls.length = 0;
+  globalThis.fetch = async (url) => { calls.push(url.includes('openai') ? 'openai' : 'google'); return pcmResponse(); };
+  await speakAny('אחרי חצי שעה', bot, cfgs, { now: () => t + 31 * 60000 });
+  assert.deepEqual(calls, ['google']); // חוזרים לגוגל
+  _resetCooldown();
+});
+
+test('ספק גיבוי נבחר לבד כשיש מפתח של החברה השנייה', () => {
+  const both = { gemini: { provider: 'google', apiKey: 'G' }, gpt: { provider: 'openai', apiKey: 'O' } };
+  assert.deepEqual(ttsChain({ provider: 'google', model: 'g' }, both).map((c) => c.provider), ['google', 'openai']);
+  assert.deepEqual(ttsChain({ provider: 'google', model: 'g' }, { gemini: both.gemini }).map((c) => c.provider), ['google']);
+  assert.deepEqual(ttsChain({ provider: 'google', model: 'g', fallback: false }, both).map((c) => c.provider), ['google']);
+  assert.deepEqual(ttsChain(undefined, both), []);
+});
+
+test('הסבר בעברית למה הקול לא עובד', () => {
+  assert.match(explainVoiceError(new Error('429 {"status":"RESOURCE_EXHAUSTED"}')), /המכסה/);
+  assert.match(explainVoiceError(new Error('400 API key not valid')), /מפתח/);
+  assert.match(explainVoiceError(new Error('404 models/x is not found')), /מודל/);
+});
+
+test('שליחת הקלטה שנכשלה לא מפילה כלום, ומדווחת', async () => {
+  const errors = [];
+  const out = [];
+  const outbox = createOutbox({
+    prefixFor: (b) => b.name,
+    sendText: async (j, t) => { out.push(t); },
+    sendVoice: async () => { throw new Error('upload failed'); },
+    speak: async () => ({ seconds: 1 }),
+    onVoiceError: (j, e) => errors.push(e.message),
+  });
+  assert.equal(await outbox('g', { name: 'Claude' }, 'היי', { spoken: true }), true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(out, ['Claude היי']);
+  assert.deepEqual(errors, ['upload failed']);
+});

@@ -11,7 +11,7 @@ import qrcode from 'qrcode-terminal';
 import { GroupChat } from './lib/group.js';
 import { complete } from './lib/llm.js';
 import { prefixFor, botFromPrefix } from './lib/prompt.js';
-import { speak, transcribe, resolveVoiceCfg } from './lib/voice.js';
+import { speak, speakAny, ttsChain, explainVoiceError, transcribe, resolveVoiceCfg } from './lib/voice.js';
 import { createOutbox } from './lib/outbox.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -33,7 +33,8 @@ if (!fs.existsSync(CONFIG)) {
 let config = {};
 const bots = {}; // אותו אובייקט לאורך כל הריצה – מעדכנים אותו במקום
 let voiceConf = {};
-let ttsCfg = null;
+let ttsCfg = null; // ספק ההקראה הראשי
+let ttsCfgs = []; // ראשי + גיבוי
 let sttCfg = null;
 const chats = new Map(); // jid -> GroupChat
 
@@ -57,8 +58,10 @@ function loadConfig(initial = false) {
   }
   if (missing.length) log(`⚠️ אין apiKey ב-config.json ל: ${missing.join(', ')} – לא ישתתפו.`);
   voiceConf = config.voice || {};
-  ttsCfg = resolveVoiceCfg(voiceConf.tts, config.bots || {});
+  ttsCfgs = ttsChain(voiceConf.tts, config.bots || {});
+  ttsCfg = ttsCfgs[0] || null;
   sttCfg = resolveVoiceCfg(voiceConf.transcribe, config.bots || {});
+  if (ttsCfgs.length > 1) log(`🎤 הקראה: ${ttsCfgs.map((c) => `${c.provider} (${c.model})`).join(' ← ואם לא עובד: ')}`);
   if (voiceConf.tts && !ttsCfg) log(`⚠️ אין מפתח להקראה (${voiceConf.tts.provider}) – הבוטים יענו רק בכתב.`);
   if (voiceConf.transcribe && !sttCfg) log(`⚠️ אין מפתח לתמלול (${voiceConf.transcribe.provider}) – הודעות קוליות שלך לא ייקראו.`);
   for (const chat of chats.values()) {
@@ -88,14 +91,14 @@ if (process.argv.includes('--test-keys')) {
     } catch (e) {
       console.log(`❌ ${bots[id].name} (${bots[id].model}): ${e.message.slice(0, 300)}`);
     }
-    if (ttsCfg) {
+    for (const cfg of ttsCfgs) {
       try {
-        const note = await speak(r || `שלום, אני ${bots[id].name}`, bots[id], ttsCfg);
-        const f = path.join(DATA, `voice-test-${id}.ogg`);
+        const note = await speak(r || `שלום, אני ${bots[id].name}`, bots[id], cfg);
+        const f = path.join(DATA, `voice-test-${id}-${cfg.provider}.ogg`);
         fs.writeFileSync(f, note.ogg);
-        console.log(`   🎤 קול: ${f}  (${note.seconds} שניות – אפשר לפתוח ולשמוע)`);
+        console.log(`   🎤 קול ${cfg.provider}: ${f}  (${note.seconds} שניות)`);
       } catch (e) {
-        console.log(`   ❌ קול (${ttsCfg.provider} / ${ttsCfg.model}): ${e.message.slice(0, 300)}`);
+        console.log(`   ❌ קול ${cfg.provider} (${cfg.model}): ${explainVoiceError(e)} – ${e.message.replace(/\s+/g, " ").slice(0, 200)}`);
       }
     }
   }
@@ -156,7 +159,7 @@ async function sendText(jid, text, botId = '') {
 // always = תמיד בקול, reply = בקול רק כשאתה שולח הקלטה, off = רק כתב
 const voiceMode = (jid) => state.voice[jid] || voiceConf.mode || 'off';
 function spokenFor(jid) {
-  if (!ttsCfg) return false;
+  if (!ttsCfgs.length) return false;
   const mode = voiceMode(jid);
   return mode === 'always' || (mode === 'reply' && !!chats.get(jid)?.lastHumanVoice);
 }
@@ -169,12 +172,22 @@ async function sendVoice(jid, note) {
   return r;
 }
 
+const voiceErrorNotified = new Map();
 const outbox = createOutbox({
   sendText: (jid, text, bot) => sendText(jid, text, Object.keys(bots).find((id) => bots[id] === bot)),
   sendVoice,
-  speak: (text, bot) => speak(text, bot, ttsCfg),
+  speak: (text, bot) => speakAny(text, bot, ttsCfgs, {
+    onFail: (cfg, e) => log(`⚠️ הקראה ב-${cfg.provider} נכשלה: ${explainVoiceError(e)}${ttsCfgs.length > 1 ? ' – מנסה את הספק הבא' : ''}`),
+  }),
   prefixFor,
   log,
+  onVoiceError: (jid, e) => {
+    // הודעה אחת בקבוצה לכל היותר פעם בשעה, כדי שתדע למה אין קול
+    const last = voiceErrorNotified.get(jid) || 0;
+    if (Date.now() - last < 60 * 60 * 1000) return;
+    voiceErrorNotified.set(jid, Date.now());
+    sendText(jid, `🎤 הקול לא עובד כרגע – ${explainVoiceError(e)}. בינתיים עונים בכתב.`).catch(() => {});
+  },
   presence: (jid, p) => sock?.sendPresenceUpdate(p, jid).catch(() => {}),
 });
 const botSend = (jid, botId, text, { cancelled } = {}) =>
@@ -362,6 +375,8 @@ fs.watchFile(CONFIG, { interval: 2000 }, (cur, prev) => {
     if (loadConfig()) log(`🔄 config.json השתנה – נטען מחדש. משתתפים: ${botList()}`);
   }, 1000);
 });
+
+process.on('unhandledRejection', (e) => log('⚠️ שגיאה:', e?.message || e));
 
 console.log('🤖 קבוצת AI – מתחבר לווטסאפ...');
 connect().catch((e) => { console.error(e); process.exit(1); });

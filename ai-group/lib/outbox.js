@@ -1,7 +1,7 @@
 // שליחת תשובות של בוטים – מהר, ובסדר הנכון.
 // הטקסט יוצא מיד; ההקלטה נוצרת ברקע ונשלחת מתחתיו.
 // כל מה שיוצא לקבוצה עובר בתור אחד, כדי שההקלטה של Claude לא תופיע מתחת לטקסט של GPT.
-export function createOutbox({ sendText, sendVoice, speak, prefixFor, log = () => {}, presence = () => {} }) {
+export function createOutbox({ sendText, sendVoice, speak, prefixFor, log = () => {}, presence = () => {}, onVoiceError = () => {} }) {
   const queues = new Map(); // jid -> Promise (סוף התור)
 
   function enqueue(jid, fn) {
@@ -26,6 +26,7 @@ export function createOutbox({ sendText, sendVoice, speak, prefixFor, log = () =
     // ההקראה מתחילה כבר עכשיו, במקביל לשליחת הטקסט ולבוט הבא
     const notePromise = speak(text, bot).catch((e) => {
       log(`⚠️ הקראה נכשלה ל-${bot.name}: ${e.message}`);
+      onVoiceError(jid, e);
       return null;
     });
 
@@ -46,11 +47,18 @@ export function createOutbox({ sendText, sendVoice, speak, prefixFor, log = () =
         if (!withText) { await sendText(jid, full, bot); return true; } // בלי קול – לפחות בכתב
         return textSent;
       }
-      if (!withText) await sendText(jid, `${prefixFor(bot)} 🎤`, bot);
-      await sendVoice(jid, note);
-      log(`   🎤 ${bot.name} – הודעה קולית (${note.seconds} שנ')`);
-      return true;
-    });
+      try {
+        if (!withText) await sendText(jid, `${prefixFor(bot)} 🎤`, bot);
+        await sendVoice(jid, note);
+        log(`   🎤 ${bot.name} – הודעה קולית (${note.seconds} שנ')`);
+        return true;
+      } catch (e) {
+        log(`⚠️ שליחת ההקלטה של ${bot.name} נכשלה: ${e.message}`);
+        onVoiceError(jid, e);
+        if (!withText) { await sendText(jid, full, bot).catch(() => {}); return true; }
+        return textSent;
+      }
+    }).catch((e) => { log(`⚠️ ${e.message}`); return textSent; });
 
     // עם טקסט – לא מחכים להקלטה (הבוט הבא כבר מתחיל לחשוב). בלי טקסט – מחכים.
     return withText ? true : voiceDone;

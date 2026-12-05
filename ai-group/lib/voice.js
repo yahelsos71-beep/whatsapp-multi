@@ -155,3 +155,44 @@ export function resolveVoiceCfg(cfg, bots) {
   const key = cfg.apiKey || Object.values(bots).find((b) => b.provider === provToBot[cfg.provider] && b.apiKey)?.apiKey;
   return key ? { ...cfg, apiKey: key } : null;
 }
+
+// ---------- כמה ספקי הקראה: אם הראשון נכשל (למשל נגמרה המכסה) – עוברים לבא ----------
+const cooldown = new Map(); // provider -> עד מתי לא לנסות (אחרי "נגמרה המכסה")
+const isQuota = (e) => /\b429\b|quota|RESOURCE_EXHAUSTED|rate limit|credit/i.test(String(e?.message || e));
+
+export async function speakAny(text, bot, cfgs, { now = Date.now, onFail = () => {} } = {}) {
+  let lastErr = new Error('אין ספק הקראה מוגדר');
+  for (const cfg of cfgs) {
+    if ((cooldown.get(cfg.provider) || 0) > now()) continue;
+    try {
+      return await speak(text, bot, cfg);
+    } catch (e) {
+      lastErr = e;
+      onFail(cfg, e);
+      if (isQuota(e)) cooldown.set(cfg.provider, now() + 30 * 60 * 1000); // חצי שעה מנוחה
+    }
+  }
+  throw lastErr;
+}
+export const _resetCooldown = () => cooldown.clear();
+
+// הסבר קצר בעברית למה הקול לא עובד
+export function explainVoiceError(e) {
+  const m = String(e?.message || e);
+  if (isQuota(m)) return 'נגמרה המכסה/היתרה של שירות ההקראה (בגוגל החינמי יש מעט הקראות ביום)';
+  if (/\b40[13]\b|API key|PERMISSION|invalid_api_key|Unauthorized/i.test(m)) return 'בעיה במפתח של שירות ההקראה';
+  if (/\b404\b|not found|model/i.test(m)) return 'שם מודל ההקראה ב-config.json לא נכון';
+  if (/ffmpeg|ENOENT/i.test(m)) return 'רכיב ההמרה (ffmpeg) לא מותקן – להריץ שוב install.bat';
+  return m.slice(0, 120);
+}
+
+// ספק גיבוי: אם לא הוגדר, ומפתח של החברה השנייה קיים – משתמשים בו
+const DEFAULT_TTS = { google: { provider: 'google', model: 'gemini-3.8-flash-tts' }, openai: { provider: 'openai', model: 'gpt-4o-mini-tts' } };
+export function ttsChain(ttsConf, bots) {
+  if (!ttsConf) return [];
+  const main = resolveVoiceCfg(ttsConf, bots);
+  const fbConf = ttsConf.fallback === false ? null
+    : ttsConf.fallback || DEFAULT_TTS[ttsConf.provider === 'google' ? 'openai' : 'google'];
+  const fb = fbConf && fbConf.provider !== ttsConf.provider ? resolveVoiceCfg(fbConf, bots) : null;
+  return [main, fb].filter(Boolean);
+}

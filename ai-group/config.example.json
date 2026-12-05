@@ -13,7 +13,12 @@
     "tts": {
       "provider": "google",
       "model": "gemini-3.8-flash-tts",
-      "apiKey": ""
+      "apiKey": "",
+      "fallback": {
+        "provider": "openai",
+        "model": "gpt-4o-mini-tts",
+        "apiKey": ""
+      }
     },
     "transcribe": {
       "provider": "google",
