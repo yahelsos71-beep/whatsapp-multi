@@ -29,26 +29,54 @@ if (!fs.existsSync(CONFIG)) {
   console.log('פתח אותו (למשל ב-Notepad), הדבק את מפתחות ה-API של Claude / GPT / Gemini, שמור והפעל שוב.\n');
   process.exit(2);
 }
-const config = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
-const bots = {};
-for (const [id, b] of Object.entries(config.bots || {})) {
-  if (b.enabled === false) continue;
-  if (!b.apiKey) { log(`⚠️ ל-${b.name} אין apiKey ב-config.json – הוא לא ישתתף.`); continue; }
-  bots[id] = b;
+// ההגדרות נטענות מחדש לבד כששומרים את config.json (או עם /ai reload) – בלי להפעיל מחדש
+let config = {};
+const bots = {}; // אותו אובייקט לאורך כל הריצה – מעדכנים אותו במקום
+let voiceConf = {};
+let ttsCfg = null;
+let sttCfg = null;
+const chats = new Map(); // jid -> GroupChat
+
+function loadConfig(initial = false) {
+  let c;
+  try {
+    c = JSON.parse(fs.readFileSync(CONFIG, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (e) {
+    const msg = `⚠️ יש טעות בקובץ config.json (${e.message}). כנראה חסרים מרכאות או פסיק ליד המקום ששינית.`;
+    if (initial) { console.log(msg); process.exit(2); }
+    log(msg + ' ממשיך עם ההגדרות הקודמות.');
+    return false;
+  }
+  config = c;
+  for (const id of Object.keys(bots)) delete bots[id];
+  const missing = [];
+  for (const [id, b] of Object.entries(config.bots || {})) {
+    if (b.enabled === false) continue;
+    if (!b.apiKey) { missing.push(b.name); continue; }
+    bots[id] = b;
+  }
+  if (missing.length) log(`⚠️ אין apiKey ב-config.json ל: ${missing.join(', ')} – לא ישתתפו.`);
+  voiceConf = config.voice || {};
+  ttsCfg = resolveVoiceCfg(voiceConf.tts, config.bots || {});
+  sttCfg = resolveVoiceCfg(voiceConf.transcribe, config.bots || {});
+  if (voiceConf.tts && !ttsCfg) log(`⚠️ אין מפתח להקראה (${voiceConf.tts.provider}) – הבוטים יענו רק בכתב.`);
+  if (voiceConf.transcribe && !sttCfg) log(`⚠️ אין מפתח לתמלול (${voiceConf.transcribe.provider}) – הודעות קוליות שלך לא ייקראו.`);
+  for (const chat of chats.values()) {
+    chat.myName = config.myName;
+    chat.maxBotMessages = config.maxBotMessagesPerTurn ?? 5;
+    chat.extraRounds = config.extraRounds ?? 1;
+    chat.historySize = config.historySize ?? 40;
+  }
+  if (!Object.keys(bots).length) {
+    if (initial) { console.log('אין אף בוט עם מפתח API. פתח את config.json והדבק לפחות מפתח אחד.'); process.exit(2); }
+    log('⚠️ אין אף בוט עם מפתח – אף אחד לא יענה עד שתוסיף מפתח.');
+  }
+  return true;
 }
-if (!Object.keys(bots).length) {
-  console.log('אין אף בוט עם מפתח API. פתח את config.json והדבק לפחות מפתח אחד.');
-  process.exit(2);
-}
+loadConfig(true);
+const botList = () => Object.values(bots).map((b) => `${b.emoji} ${b.name}`).join(', ') || '(אף אחד)';
 
 const ask = (botId, system, turns) => complete(bots[botId], system, turns);
-
-// ---------- קול ----------
-const voiceConf = config.voice || {};
-const ttsCfg = resolveVoiceCfg(voiceConf.tts, config.bots || {});
-const sttCfg = resolveVoiceCfg(voiceConf.transcribe, config.bots || {});
-if (voiceConf.tts && !ttsCfg) log(`⚠️ אין מפתח להקראה (${voiceConf.tts.provider}) – הבוטים יענו רק בכתב.`);
-if (voiceConf.transcribe && !sttCfg) log(`⚠️ אין מפתח לתמלול (${voiceConf.transcribe.provider}) – הודעות קוליות שלך לא ייקראו.`);
 
 // --test-keys : בודק שכל מפתח, מודל וקול עובדים – בלי ווטסאפ
 if (process.argv.includes('--test-keys')) {
@@ -81,7 +109,6 @@ const state = { active: {}, off: {}, voice: {}, ...(fs.existsSync(STATE) ? JSON.
 const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 2));
 const histFile = (jid) => path.join(DATA, 'history', jid.replace(/[^\w.-]/g, '_') + '.json');
 
-const chats = new Map(); // jid -> GroupChat
 let sock = null;
 
 function getChat(jid, subject) {
@@ -160,6 +187,7 @@ const HELP = [
   '/ai off – להשתיק אותם (עד /ai on)',
   '/ai reset – לשכוח את השיחה ולהתחיל מחדש',
   '/ai who – מי בקבוצה ואיזה מודל',
+  '/ai reload – לטעון מחדש את config.json (אחרי שהוספת מפתח)',
   '/ai voice on – עונים בהודעות קוליות',
   '/ai voice auto – בקול רק כשאתה שולח הקלטה',
   '/ai voice off – רק בכתב',
@@ -193,8 +221,11 @@ async function command(jid, text) {
     const now = voiceMode(jid);
     const desc = { always: 'עונים בהודעות קוליות 🎤', reply: 'עונים בקול רק כשאתה שולח הקלטה 🎤', off: 'עונים רק בכתב ✍️' }[now];
     await sendText(jid, `🎤 ${desc}`);
+  } else if (cmd === 'reload') {
+    const ok = loadConfig();
+    await sendText(jid, ok ? `🔄 ההגדרות נטענו מחדש. בקבוצה: ${botList()}` : '⚠️ יש טעות בקובץ config.json – לא נטען. תבדוק מרכאות ופסיקים.');
   } else if (cmd === 'who') {
-    await sendText(jid, Object.values(bots).map((b) => `${b.emoji} ${b.name} – ${b.model}`).join('\n'));
+    await sendText(jid, Object.values(bots).map((b) => `${b.emoji} ${b.name} – ${b.model}`).join('\n') || '🤷 אין אף בוט עם מפתח ב-config.json');
   } else {
     await sendText(jid, HELP);
   }
@@ -298,7 +329,7 @@ async function connect() {
       }
     }
     if (connection === 'open') {
-      log(`✅ מחובר לווטסאפ. משתתפים: ${Object.values(bots).map((b) => `${b.emoji} ${b.name}`).join(', ')}`);
+      log(`✅ מחובר לווטסאפ. משתתפים: ${botList()}`);
       log(`🎤 קול: ${ttsCfg ? { always: 'עונים בהודעות קוליות', reply: 'בקול רק כשאתה שולח הקלטה', off: 'כבוי (/ai voice on להפעלה)' }[voiceConf.mode || 'off'] : 'כבוי – אין מפתח להקראה'}`
         + `, תמלול הקלטות: ${sttCfg ? 'פעיל' : 'כבוי'}`);
       await loadGroups();
@@ -321,6 +352,16 @@ async function connect() {
     for (const m of messages) onMessage(m).catch((e) => log('שגיאה:', e.message));
   });
 }
+
+// שמרת את config.json? נטען לבד תוך כמה שניות
+let reloadTimer = null;
+fs.watchFile(CONFIG, { interval: 2000 }, (cur, prev) => {
+  if (cur.mtimeMs === prev.mtimeMs) return;
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(() => {
+    if (loadConfig()) log(`🔄 config.json השתנה – נטען מחדש. משתתפים: ${botList()}`);
+  }, 1000);
+});
 
 console.log('🤖 קבוצת AI – מתחבר לווטסאפ...');
 connect().catch((e) => { console.error(e); process.exit(1); });

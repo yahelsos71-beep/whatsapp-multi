@@ -92,6 +92,7 @@ export class GroupChat {
         if (!queue.length) break;
       }
       const botId = queue.shift();
+      if (!this.bots[botId]) continue; // הוצא מההגדרות באמצע הסבב
 
       await this.typing(true);
       let reply;
