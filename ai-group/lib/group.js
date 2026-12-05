@@ -11,6 +11,9 @@ const shuffle = (a) => {
   return r;
 };
 
+// "עצור" / "עצרו" / "עצור!" – הודעה שכולה רק המילה הזו
+export const isStop = (text) => /^\s*(עצור|עצרו|stop)[\s!.]*$/i.test(String(text || ''));
+
 export class GroupChat {
   constructor(opts) {
     this.jid = opts.jid;
@@ -41,6 +44,13 @@ export class GroupChat {
     this.save(this.history);
   }
 
+  // "עצור" – כולם מפסיקים מיד (גם מי שכבר באמצע לכתוב). בהודעה הבאה שלך הם חוזרים לענות.
+  async stop() {
+    this.gen++;
+    this.log('✋ עצור – כולם שותקים');
+    await this.typing(false);
+  }
+
   reset() {
     this.gen++;
     this.history = [];
@@ -49,6 +59,7 @@ export class GroupChat {
 
   // הודעה מבן אדם בקבוצה. מחזיר Promise שמסתיים כשהבוטים סיימו לענות (או כשהסבב בוטל)
   onHuman(name, text, quotedText = '') {
+    if (isStop(text)) return this.stop();
     this.push({ who: 'human', name, text });
     const myGen = ++this.gen;
     if (this.paused) return Promise.resolve();

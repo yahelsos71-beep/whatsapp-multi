@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GroupChat } from '../lib/group.js';
+import { GroupChat, isStop } from '../lib/group.js';
 import { findMentions, toTurns, cleanReply, isPass, botFromPrefix, prefixFor } from '../lib/prompt.js';
 
 const bots = {
@@ -129,4 +129,29 @@ test('ניקוי תשובה: שם בהתחלה, כתיבה בשם אחרים, Ma
 test('זיהוי הודעת בוט לפי הכותרת שלה', () => {
   assert.equal(botFromPrefix(`${prefixFor(bots.gpt)} היי`, bots), 'gpt');
   assert.equal(botFromPrefix('GPT אמר משהו', bots), null);
+});
+
+test('"עצור" – כולם שותקים מיד, גם מי שכבר באמצע לכתוב, ו"עצור" לא נכנס להיסטוריה', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { chat, sent, asked } = make({
+    claude: async () => { await gate; return 'הייתי באמצע'; }, gpt: ['אני'], gemini: ['גם אני'],
+  }, { extraRounds: 0 });
+  const p = chat.onHuman('יהל', 'קלוד, ספר סיפור ארוך');
+  await new Promise((r) => setImmediate(r));
+  await chat.onHuman('יהל', 'עצור');
+  release();
+  await p;
+  assert.equal(sent.length, 0);
+  assert.equal(asked.length, 1);
+  assert.ok(!chat.history.some((h) => h.text === 'עצור'));
+
+  // ההודעה הבאה – חוזרים לענות כרגיל
+  await chat.onHuman('יהל', 'גיפיטי, היי');
+  assert.deepEqual(sent.map((s) => s.id), ['gpt']);
+});
+
+test('מה נחשב "עצור"', () => {
+  for (const t of ['עצור', ' עצור! ', 'עצרו', 'עצור.', 'STOP']) assert.ok(isStop(t), t);
+  for (const t of ['עצור רגע ותסביר', 'אל תעצור', 'עוצר']) assert.ok(!isStop(t), t);
 });
