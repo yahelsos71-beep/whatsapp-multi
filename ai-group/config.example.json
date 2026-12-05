@@ -1,10 +1,26 @@
 {
   "myName": "אני",
-  "groups": ["AI 🤖"],
+  "groups": [
+    "AI 🤖"
+  ],
   "pairingPhone": "",
   "maxBotMessagesPerTurn": 5,
   "extraRounds": 1,
   "historySize": 40,
+  "voice": {
+    "mode": "always",
+    "withText": true,
+    "tts": {
+      "provider": "google",
+      "model": "gemini-3.8-flash-tts",
+      "apiKey": ""
+    },
+    "transcribe": {
+      "provider": "google",
+      "model": "gemini-flash-latest",
+      "apiKey": ""
+    }
+  },
   "bots": {
     "claude": {
       "enabled": true,
@@ -13,8 +29,16 @@
       "provider": "anthropic",
       "model": "claude-sonnet-5-5",
       "apiKey": "",
-      "aliases": ["claude", "קלוד", "קלאוד"],
-      "style": ""
+      "aliases": [
+        "claude",
+        "קלוד",
+        "קלאוד"
+      ],
+      "style": "",
+      "voice": {
+        "google": "Charon",
+        "openai": "onyx"
+      }
     },
     "gpt": {
       "enabled": true,
@@ -23,8 +47,20 @@
       "provider": "openai",
       "model": "gpt-6.1-sol",
       "apiKey": "",
-      "aliases": ["gpt", "chatgpt", "גיפיטי", "ג'יפיטי", "גפט", "צ'אט", "צאט"],
-      "style": ""
+      "aliases": [
+        "gpt",
+        "chatgpt",
+        "גיפיטי",
+        "ג'יפיטי",
+        "גפט",
+        "צ'אט",
+        "צאט"
+      ],
+      "style": "",
+      "voice": {
+        "google": "Puck",
+        "openai": "alloy"
+      }
     },
     "gemini": {
       "enabled": true,
@@ -33,8 +69,18 @@
       "provider": "google",
       "model": "gemini-flash-latest",
       "apiKey": "",
-      "aliases": ["gemini", "גימיני", "ג'מיני", "ג'ימיני", "גמיני"],
-      "style": ""
+      "aliases": [
+        "gemini",
+        "גימיני",
+        "ג'מיני",
+        "ג'ימיני",
+        "גמיני"
+      ],
+      "style": "",
+      "voice": {
+        "google": "Kore",
+        "openai": "nova"
+      }
     }
   }
 }

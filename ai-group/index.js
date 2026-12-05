@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import makeWASocket, {
-  DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, isJidGroup,
+  DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, isJidGroup, downloadMediaMessage,
 } from 'baileys';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
 import { GroupChat } from './lib/group.js';
 import { complete } from './lib/llm.js';
 import { prefixFor, botFromPrefix } from './lib/prompt.js';
+import { speak, transcribe, resolveVoiceCfg } from './lib/voice.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(DIR, 'data');
@@ -41,22 +42,41 @@ if (!Object.keys(bots).length) {
 
 const ask = (botId, system, turns) => complete(bots[botId], system, turns);
 
-// --test-keys : בודק שכל מפתח ומודל עובדים, בלי ווטסאפ
+// ---------- קול ----------
+const voiceConf = config.voice || {};
+const ttsCfg = resolveVoiceCfg(voiceConf.tts, config.bots || {});
+const sttCfg = resolveVoiceCfg(voiceConf.transcribe, config.bots || {});
+if (voiceConf.tts && !ttsCfg) log(`⚠️ אין מפתח להקראה (${voiceConf.tts.provider}) – הבוטים יענו רק בכתב.`);
+if (voiceConf.transcribe && !sttCfg) log(`⚠️ אין מפתח לתמלול (${voiceConf.transcribe.provider}) – הודעות קוליות שלך לא ייקראו.`);
+
+// --test-keys : בודק שכל מפתח, מודל וקול עובדים – בלי ווטסאפ
 if (process.argv.includes('--test-keys')) {
   for (const id of Object.keys(bots)) {
+    let r = '';
     try {
-      const r = await ask(id, 'ענה במשפט אחד קצר.', [{ role: 'user', text: 'תגיד שלום לקבוצה ותציג את עצמך' }]);
-      console.log(`✅ ${bots[id].name} (${bots[id].model}): ${r.trim()}`);
+      r = (await ask(id, 'ענה במשפט אחד קצר.', [{ role: 'user', text: 'תגיד שלום לקבוצה ותציג את עצמך' }])).trim();
+      console.log(`✅ ${bots[id].name} (${bots[id].model}): ${r}`);
     } catch (e) {
-      console.log(`❌ ${bots[id].name} (${bots[id].model}): ${e.message}`);
+      console.log(`❌ ${bots[id].name} (${bots[id].model}): ${e.message.slice(0, 300)}`);
+    }
+    if (ttsCfg) {
+      try {
+        const note = await speak(r || `שלום, אני ${bots[id].name}`, bots[id], ttsCfg);
+        const f = path.join(DATA, `voice-test-${id}.ogg`);
+        fs.writeFileSync(f, note.ogg);
+        console.log(`   🎤 קול: ${f}  (${note.seconds} שניות – אפשר לפתוח ולשמוע)`);
+      } catch (e) {
+        console.log(`   ❌ קול (${ttsCfg.provider} / ${ttsCfg.model}): ${e.message.slice(0, 300)}`);
+      }
     }
   }
+  if (!ttsCfg) console.log('ℹ️ קול כבוי – אין מפתח להקראה.');
   process.exit(0);
 }
 
 // ---------- מצב: אילו קבוצות פעילות ----------
 const STATE = path.join(DATA, 'state.json');
-const state = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : { active: {}, off: {} };
+const state = { active: {}, off: {}, voice: {}, ...(fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : {}) };
 const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 2));
 const histFile = (jid) => path.join(DATA, 'history', jid.replace(/[^\w.-]/g, '_') + '.json');
 
@@ -75,7 +95,8 @@ function getChat(jid, subject) {
     extraRounds: config.extraRounds ?? 1,
     historySize: config.historySize ?? 40,
     save: (h) => fs.writeFile(histFile(jid), JSON.stringify(h, null, 1), () => {}),
-    send: (botId, text) => sendText(jid, `${prefixFor(bots[botId])} ${text}`, botId),
+    send: (botId, text, opts) => botSend(jid, botId, text, opts),
+    spoken: () => spokenFor(jid),
     typing: (on) => sock?.sendPresenceUpdate(on ? 'composing' : 'paused', jid).catch(() => {}),
   });
   c.paused = !!state.off[jid];
@@ -104,6 +125,43 @@ async function sendText(jid, text, botId = '') {
   return r;
 }
 
+// always = תמיד בקול, reply = בקול רק כשאתה שולח הקלטה, off = רק כתב
+const voiceMode = (jid) => state.voice[jid] || voiceConf.mode || 'off';
+function spokenFor(jid) {
+  if (!ttsCfg) return false;
+  const mode = voiceMode(jid);
+  return mode === 'always' || (mode === 'reply' && !!chats.get(jid)?.lastHumanVoice);
+}
+
+async function sendVoice(jid, note) {
+  const r = await sock.sendMessage(jid, {
+    audio: note.ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: note.seconds, waveform: note.waveform,
+  });
+  if (r?.key?.id) { sentIds.add(r.key.id); sentStore.set(r.key.id, r.message); }
+  return r;
+}
+
+async function botSend(jid, botId, text, { cancelled = () => false } = {}) {
+  const b = bots[botId];
+  if (!spokenFor(jid)) { await sendText(jid, `${prefixFor(b)} ${text}`, botId); return true; }
+  sock.sendPresenceUpdate('recording', jid).catch(() => {});
+  let note;
+  try {
+    note = await speak(text, b, ttsCfg);
+  } catch (e) {
+    log(`⚠️ הקראה נכשלה ל-${b.name}: ${e.message} – שולח בכתב`);
+    if (cancelled()) return false;
+    await sendText(jid, `${prefixFor(b)} ${text}`, botId);
+    return true;
+  }
+  if (cancelled()) return false;
+  if (voiceConf.withText !== false) await sendText(jid, `${prefixFor(b)} ${text}`, botId);
+  else await sendText(jid, `${prefixFor(b)} 🎤`, botId);
+  await sendVoice(jid, note);
+  log(`   🎤 ${b.name} – הודעה קולית (${note.seconds} שנ')`);
+  return true;
+}
+
 // ---------- פקודות בקבוצה ----------
 const HELP = [
   '🤖 *קבוצת AI – פקודות*',
@@ -111,15 +169,19 @@ const HELP = [
   '/ai off – להשתיק אותם (עד /ai on)',
   '/ai reset – לשכוח את השיחה ולהתחיל מחדש',
   '/ai who – מי בקבוצה ואיזה מודל',
+  '/ai voice on – עונים בהודעות קוליות',
+  '/ai voice auto – בקול רק כשאתה שולח הקלטה',
+  '/ai voice off – רק בכתב',
   'עצור – כולם שותקים מיד (בהודעה הבאה שלך הם חוזרים)',
   '',
   'פנייה בשם (קלוד / גיפיטי / גימיני) – רק הוא עונה קודם. בלי שם – כולם יכולים לענות.',
 ].join('\n');
 
 async function command(jid, text) {
-  const m = /^\/ai(?:\s+(\w+))?\s*$/i.exec(text.trim());
+  const m = /^\/ai(?:\s+(\w+))?(?:\s+(\w+))?\s*$/i.exec(text.trim());
   if (!m) return false;
   const cmd = (m[1] || 'help').toLowerCase();
+  const arg = (m[2] || '').toLowerCase();
   const chat = getChat(jid, groupNames[jid]);
   if (cmd === 'on') {
     state.active[jid] = true; delete state.off[jid]; chat.paused = false; saveState();
@@ -130,6 +192,16 @@ async function command(jid, text) {
   } else if (cmd === 'reset') {
     chat.reset();
     await sendText(jid, '🧹 השיחה נמחקה מהזיכרון של הבוטים.');
+  } else if (cmd === 'voice') {
+    if (!ttsCfg) {
+      await sendText(jid, '🎤 אין מפתח להקראה ב-config.json (בחלק voice), אז אי אפשר לענות בקול.');
+      return true;
+    }
+    const map = { on: 'always', always: 'always', auto: 'reply', reply: 'reply', off: 'off' };
+    if (map[arg]) { state.voice[jid] = map[arg]; saveState(); }
+    const now = voiceMode(jid);
+    const desc = { always: 'עונים בהודעות קוליות 🎤', reply: 'עונים בקול רק כשאתה שולח הקלטה 🎤', off: 'עונים רק בכתב ✍️' }[now];
+    await sendText(jid, `🎤 ${desc}`);
   } else if (cmd === 'who') {
     await sendText(jid, Object.values(bots).map((b) => `${b.emoji} ${b.name} – ${b.model}`).join('\n'));
   } else {
@@ -144,11 +216,11 @@ const startedAt = Math.floor(Date.now() / 1000);
 
 function textOf(msg) {
   const m = msg?.ephemeralMessage?.message || msg?.viewOnceMessage?.message || msg;
-  if (!m) return { text: '', quoted: '' };
+  if (!m) return { text: '', quoted: '', audio: null };
   const text = m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || '';
   const q = m.extendedTextMessage?.contextInfo?.quotedMessage;
   const quoted = q ? q.conversation || q.extendedTextMessage?.text || '' : '';
-  return { text, quoted };
+  return { text, quoted, audio: m.audioMessage || null };
 }
 
 async function onMessage(m) {
@@ -161,17 +233,29 @@ async function onMessage(m) {
   if (Number(m.messageTimestamp || 0) < startedAt - 30) return; // הודעות ישנות מסנכרון
   if (sentIds.has(id)) return; // הודעה שהבוטים עצמם שלחו
 
-  const { text, quoted } = textOf(m.message);
-  if (!text.trim()) return; // כרגע רק טקסט (תמונות/הקלטות – בהמשך)
+  let { text, quoted, audio } = textOf(m.message);
   if (botFromPrefix(text, bots)) return; // הודעת בוט (למשל אחרי הפעלה מחדש)
-
-  if (await command(jid, text)) return;
+  if (text.trim() && await command(jid, text)) return;
   if (!isActive(jid)) return;
 
   const name = m.key.fromMe ? config.myName || m.pushName || 'אני' : m.pushName || (m.key.participant || '').split('@')[0];
-  log(`💬 ${name}: ${text.slice(0, 200)}`);
+  let voice = false;
+  if (!text.trim() && audio) {
+    if (!sttCfg) { log(`🎤 ${name} שלח הקלטה – אין מפתח לתמלול, מדלג`); return; }
+    try {
+      const buf = await downloadMediaMessage(m, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+      text = await transcribe(buf, audio.mimetype, sttCfg);
+      voice = true;
+    } catch (e) {
+      log(`⚠️ תמלול נכשל: ${e.message}`);
+      return;
+    }
+    if (!text) { log(`🎤 ${name} שלח הקלטה בלי דיבור`); return; }
+  }
+  if (!text.trim()) return; // תמונות בלי כיתוב וכו' – בינתיים לא
+  log(`${voice ? '🎤' : '💬'} ${name}: ${text.slice(0, 200)}`);
   const chat = getChat(jid, groupNames[jid]);
-  chat.onHuman(name, text, quoted).catch((e) => log('שגיאה בסבב:', e.message));
+  chat.onHuman(name, text, quoted, { voice }).catch((e) => log('שגיאה בסבב:', e.message));
 }
 
 // ---------- חיבור לווטסאפ ----------
@@ -224,6 +308,8 @@ async function connect() {
     }
     if (connection === 'open') {
       log(`✅ מחובר לווטסאפ. משתתפים: ${Object.values(bots).map((b) => `${b.emoji} ${b.name}`).join(', ')}`);
+      log(`🎤 קול: ${ttsCfg ? { always: 'עונים בהודעות קוליות', reply: 'בקול רק כשאתה שולח הקלטה', off: 'כבוי (/ai voice on להפעלה)' }[voiceConf.mode || 'off'] : 'כבוי – אין מפתח להקראה'}`
+        + `, תמלול הקלטות: ${sttCfg ? 'פעיל' : 'כבוי'}`);
       await loadGroups();
     }
     if (connection === 'close') {

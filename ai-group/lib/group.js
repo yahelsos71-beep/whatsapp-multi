@@ -20,7 +20,8 @@ export class GroupChat {
     this.groupName = opts.groupName || '';
     this.bots = opts.bots; // { id: botConfig } – רק בוטים פעילים
     this.ask = opts.ask; // (botId, system, turns) => Promise<string>
-    this.send = opts.send; // (botId, text) => Promise
+    this.send = opts.send; // (botId, text, { cancelled }) => Promise<false אם לא נשלח>
+    this.spoken = opts.spoken || (() => false); // () => האם התשובות ייצאו כהודעות קוליות
     this.typing = opts.typing || (async () => {});
     this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.log = opts.log || (() => {});
@@ -35,6 +36,7 @@ export class GroupChat {
     this.seq = 0; // מונה הודעות שרק עולה (ההיסטוריה עצמה נחתכת)
     this.gen = 0;
     this.paused = false;
+    this.lastHumanVoice = false;
   }
 
   push(entry) {
@@ -58,9 +60,10 @@ export class GroupChat {
   }
 
   // הודעה מבן אדם בקבוצה. מחזיר Promise שמסתיים כשהבוטים סיימו לענות (או כשהסבב בוטל)
-  onHuman(name, text, quotedText = '') {
+  onHuman(name, text, quotedText = '', meta = {}) {
     if (isStop(text)) return this.stop();
-    this.push({ who: 'human', name, text });
+    this.lastHumanVoice = !!meta.voice;
+    this.push({ who: 'human', name, text, ...(meta.voice ? { voice: true } : {}) });
     const myGen = ++this.gen;
     if (this.paused) return Promise.resolve();
     const mentioned = findMentions(text, this.bots);
@@ -93,7 +96,7 @@ export class GroupChat {
       await this.typing(true);
       let reply;
       try {
-        const system = systemPrompt(botId, this.bots, { myName: this.myName, groupName: this.groupName });
+        const system = systemPrompt(botId, this.bots, { myName: this.myName, groupName: this.groupName, spoken: this.spoken() });
         reply = await this.ask(botId, system, toTurns(this.history, botId, this.bots));
       } catch (e) {
         this.log(`⚠️ ${this.bots[botId].name} נכשל: ${e.message}`);
@@ -109,7 +112,8 @@ export class GroupChat {
       const text = cleanReply(reply, botId, this.bots);
       if (!text) continue;
 
-      await this.send(botId, text);
+      const ok = await this.send(botId, text, { cancelled: () => myGen !== this.gen });
+      if (ok === false || myGen !== this.gen) return; // בוטל בזמן ההקלטה
       this.push({ who: botId, name: this.bots[botId].name, text });
       askedAt[botId] = this.seq;
       budget--;

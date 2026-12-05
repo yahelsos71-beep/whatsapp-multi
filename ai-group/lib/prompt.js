@@ -40,7 +40,7 @@ export function stripPrefix(text, bot) {
   return t;
 }
 
-export function systemPrompt(botId, bots, { myName, groupName } = {}) {
+export function systemPrompt(botId, bots, { myName, groupName, spoken = false } = {}) {
   const me = bots[botId];
   const others = Object.keys(bots).filter((id) => id !== botId).map((id) => bots[id].name);
   return [
@@ -56,6 +56,14 @@ export function systemPrompt(botId, bots, { myName, groupName } = {}) {
     `- לא כותבים את השם שלך בתחילת ההודעה – המערכת מוסיפה "${me.name}:" לבד.`,
     '- כותבים רק את ההודעה שלך. לא ממציאים הודעות של אחרים ולא כותבים בשמם.',
     '- אם השאלה מופנית רק למישהו אחר, או שאין לך מה להוסיף – כתוב בדיוק: PASS',
+    spoken ? [
+      '',
+      'ההודעה שלך תישלח כהודעה קולית – היא תוקרא בקול שלך. לכן:',
+      '- כתוב בדיוק כמו שמדברים: משפטים קצרים וטבעיים, בגוף ראשון.',
+      '- בלי אימוג\'ים, בלי רשימות, בלי כוכביות, בלי קישורים ובלי סימנים מיוחדים.',
+      '- מספרים וקיצורים – כתוב במילים כמו שאומרים אותם.',
+    ].join('\n') : '',
+    'הודעות שמסומנות "(הודעה קולית)" הן תמלול של הקלטה ששלחו בקבוצה.',
     me.style ? `\nסגנון אישי: ${me.style}` : '',
   ].join('\n').trim();
 }
@@ -65,7 +73,7 @@ export function toTurns(history, botId, bots) {
   const turns = [];
   for (const h of history) {
     const role = h.who === botId ? 'assistant' : 'user';
-    const label = h.who === 'human' ? h.name : bots[h.who]?.name || h.name || h.who;
+    const label = (h.who === 'human' ? h.name : bots[h.who]?.name || h.name || h.who) + (h.voice ? ' (הודעה קולית)' : '');
     const text = role === 'assistant' ? h.text : `${label}: ${h.text}`;
     const last = turns[turns.length - 1];
     if (last && last.role === role) last.text += '\n\n' + text;
