@@ -1,0 +1,40 @@
+{
+  "myName": "אני",
+  "groups": ["AI 🤖"],
+  "pairingPhone": "",
+  "maxBotMessagesPerTurn": 5,
+  "extraRounds": 1,
+  "historySize": 40,
+  "bots": {
+    "claude": {
+      "enabled": true,
+      "name": "Claude",
+      "emoji": "🟣",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "apiKey": "",
+      "aliases": ["claude", "קלוד", "קלאוד"],
+      "style": ""
+    },
+    "gpt": {
+      "enabled": true,
+      "name": "GPT",
+      "emoji": "🟢",
+      "provider": "openai",
+      "model": "gpt-6.1-sol",
+      "apiKey": "",
+      "aliases": ["gpt", "chatgpt", "גיפיטי", "ג'יפיטי", "גפט", "צ'אט", "צאט"],
+      "style": ""
+    },
+    "gemini": {
+      "enabled": true,
+      "name": "Gemini",
+      "emoji": "🔵",
+      "provider": "google",
+      "model": "gemini-flash-latest",
+      "apiKey": "",
+      "aliases": ["gemini", "גימיני", "ג'מיני", "ג'ימיני", "גמיני"],
+      "style": ""
+    }
+  }
+}

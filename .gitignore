@@ -3,3 +3,4 @@ dist/
 data/
 *.zip
 helpdesk/node/
+ai-group/config.json
