@@ -31,7 +31,7 @@ export class GroupChat {
     this.extraRounds = opts.extraRounds ?? 1;
     this.historySize = opts.historySize ?? 40;
     this.debounceMs = opts.debounceMs ?? 1500;
-    this.gapMs = opts.gapMs ?? [800, 2500];
+    this.gapMs = opts.gapMs ?? [400, 1200];
     this.history = opts.history || [];
     this.seq = 0; // מונה הודעות שרק עולה (ההיסטוריה עצמה נחתכת)
     this.gen = 0;

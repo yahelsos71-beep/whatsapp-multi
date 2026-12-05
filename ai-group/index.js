@@ -12,6 +12,7 @@ import { GroupChat } from './lib/group.js';
 import { complete } from './lib/llm.js';
 import { prefixFor, botFromPrefix } from './lib/prompt.js';
 import { speak, transcribe, resolveVoiceCfg } from './lib/voice.js';
+import { createOutbox } from './lib/outbox.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(DIR, 'data');
@@ -141,26 +142,16 @@ async function sendVoice(jid, note) {
   return r;
 }
 
-async function botSend(jid, botId, text, { cancelled = () => false } = {}) {
-  const b = bots[botId];
-  if (!spokenFor(jid)) { await sendText(jid, `${prefixFor(b)} ${text}`, botId); return true; }
-  sock.sendPresenceUpdate('recording', jid).catch(() => {});
-  let note;
-  try {
-    note = await speak(text, b, ttsCfg);
-  } catch (e) {
-    log(`⚠️ הקראה נכשלה ל-${b.name}: ${e.message} – שולח בכתב`);
-    if (cancelled()) return false;
-    await sendText(jid, `${prefixFor(b)} ${text}`, botId);
-    return true;
-  }
-  if (cancelled()) return false;
-  if (voiceConf.withText !== false) await sendText(jid, `${prefixFor(b)} ${text}`, botId);
-  else await sendText(jid, `${prefixFor(b)} 🎤`, botId);
-  await sendVoice(jid, note);
-  log(`   🎤 ${b.name} – הודעה קולית (${note.seconds} שנ')`);
-  return true;
-}
+const outbox = createOutbox({
+  sendText: (jid, text, bot) => sendText(jid, text, Object.keys(bots).find((id) => bots[id] === bot)),
+  sendVoice,
+  speak: (text, bot) => speak(text, bot, ttsCfg),
+  prefixFor,
+  log,
+  presence: (jid, p) => sock?.sendPresenceUpdate(p, jid).catch(() => {}),
+});
+const botSend = (jid, botId, text, { cancelled } = {}) =>
+  outbox(jid, bots[botId], text, { cancelled, spoken: spokenFor(jid), withText: voiceConf.withText !== false });
 
 // ---------- פקודות בקבוצה ----------
 const HELP = [
